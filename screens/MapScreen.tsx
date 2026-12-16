@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Alert, Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { MaterialIcons } from '@expo/vector-icons';
+import { NavigationProp, useNavigation } from '@react-navigation/native';
 import * as Location from 'expo-location';
 import CategoryFilters from '../components/CategoryFilters';
 import SampleDataNotice from '../components/SampleDataNotice';
@@ -8,11 +10,13 @@ import { CadastralCollection, loadCadastralParcels } from '../data/cadastral';
 import { loadPois, PoiSource } from '../data/pois';
 import { isSupabaseConfigured } from '../config/env';
 import { MapCoordinate, MapPoi } from '../types/map';
+import { RootStackParamList } from '../types/navigation';
 import { POI, POICategory } from '../types/poi';
 import { POI_CATEGORIES } from '../constants/categories';
 import { LOCATION_TRACKING_OPTIONS, LocationFilter } from '../utils/LocationFilter';
 
 export default function MapScreen() {
+  const navigation = useNavigation<NavigationProp<RootStackParamList>>();
   const [locationFilter] = useState(() => new LocationFilter());
   const [pois, setPois] = useState<POI[]>([]);
   const [source, setSource] = useState<PoiSource>('sample');
@@ -145,6 +149,15 @@ export default function MapScreen() {
       <SampleDataNotice
         mode={source === 'supabase' ? 'hidden' : isSupabaseConfigured ? 'empty' : 'offline'}
       />
+      <TouchableOpacity
+        style={styles.webcamButton}
+        accessibilityRole="button"
+        accessibilityLabel="Webcam Live"
+        onPress={() => navigation.navigate('WebcamLive')}
+      >
+        <MaterialIcons name="videocam" color="#ffffff" size={22} />
+        <Text style={styles.webcamLabel}>Webcam Live</Text>
+      </TouchableOpacity>
       <View
         style={styles.mapArea}
         onLayout={(event) => {
@@ -211,6 +224,24 @@ export default function MapScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
+  },
+  webcamButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    marginHorizontal: 12,
+    marginTop: 8,
+    marginBottom: 4,
+    backgroundColor: '#c0392b',
+    borderRadius: 12,
+    minHeight: 48,
+    paddingHorizontal: 16,
+  },
+  webcamLabel: {
+    color: '#ffffff',
+    fontSize: 17,
+    fontWeight: '700',
   },
   mapArea: {
     flex: 1,

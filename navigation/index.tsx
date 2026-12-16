@@ -3,6 +3,7 @@ import { ActivityIndicator, View } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { DefaultTheme, NavigationContainer } from '@react-navigation/native';
+import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { useAuth } from '../contexts/AuthContext';
 import AuthScreen from '../screens/AuthScreen';
 import ExploreScreen from '../screens/ExploreScreen';
@@ -10,9 +11,11 @@ import MapScreen from '../screens/MapScreen';
 import ProfileScreen from '../screens/ProfileScreen';
 import SceneScreen from '../screens/SceneScreen';
 import WeatherScreen from '../screens/WeatherScreen';
-import { MainTabParamList } from '../types/navigation';
+import WebcamScreen from '../screens/WebcamScreen';
+import { MainTabParamList, RootStackParamList } from '../types/navigation';
 
 const BottomTab = createBottomTabNavigator<MainTabParamList>();
+const Stack = createNativeStackNavigator<RootStackParamList>();
 
 const theme = {
   ...DefaultTheme,
@@ -32,7 +35,7 @@ function AccountScreen() {
   return <ProfileScreen />;
 }
 
-export default function Navigation() {
+function HomeTabs() {
   const { user, loading, configured } = useAuth();
 
   if (loading) {
@@ -46,7 +49,6 @@ export default function Navigation() {
   const profileLabel = user ? 'Profilo' : configured ? 'Accedi' : 'Profilo';
 
   return (
-    <NavigationContainer theme={theme}>
       <BottomTab.Navigator
         initialRouteName="Map"
         screenOptions={{
@@ -108,6 +110,30 @@ export default function Navigation() {
           }}
         />
       </BottomTab.Navigator>
+  );
+}
+
+export default function Navigation() {
+  const { loading } = useAuth();
+
+  if (loading) {
+    return (
+      <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center' }}>
+        <ActivityIndicator size="large" color="#0066cc" accessibilityLabel="Caricamento" />
+      </View>
+    );
+  }
+
+  return (
+    <NavigationContainer theme={theme}>
+      <Stack.Navigator>
+        <Stack.Screen name="Home" component={HomeTabs} options={{ headerShown: false }} />
+        <Stack.Screen
+          name="WebcamLive"
+          component={WebcamScreen}
+          options={{ title: 'Webcam Live' }}
+        />
+      </Stack.Navigator>
     </NavigationContainer>
   );
 }

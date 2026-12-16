@@ -28,6 +28,10 @@ Una build Android autonoma, fuori da Expo Go, richiede una chiave Google Maps. I
 
 Sul web, MapLibre e lo stile [OpenFreeMap Liberty](https://tiles.openfreemap.org/styles/liberty), senza chiave. Il pulsante Catasto, solo sul web, disegna le particelle di Tavolara lette da Supabase. L’attribuzione di OpenFreeMap e OpenStreetMap resta in mappa.
 
+## Webcam Live
+
+Sulla schermata iniziale c’è il pulsante Webcam Live. L’immagine di Cala Tramontana arriva direttamente da `https://stazioni.meteoproject.it/webcam/tavolara/tavolara.jpg`, nel telefono e nel browser, con un parametro che cambia ogni minuto. Non passa dal nostro server e non viene salvata. Sotto, il credito AMP Tavolara / MeteoProject e il link alla pagina ufficiale.
+
 ## Meteo, Occhio Unico
 
 La scheda Meteo chiama le funzioni pubbliche `get_occhio_state` e `get_occhio_history` con la chiave publishable. Mostra la sintesi in italiano, il vento in nodi, il mare, la visibilità, le allerte e un grafico dello storico.

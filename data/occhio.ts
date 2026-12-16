@@ -184,3 +184,50 @@ export async function loadOcchio(): Promise<{ snapshot: OcchioSnapshot | null; h
     history: parseHistory(historyResult.data),
   };
 }
+
+export type AmpReading = {
+  temperatureC: number | null;
+  humidityPct: number | null;
+  windKn: number | null;
+  windDir: number | null;
+  observedAt: string | null;
+  origin: 'stazione' | 'occhio';
+};
+
+export async function loadAmpReading(): Promise<AmpReading | null> {
+  if (!supabase || !isSupabaseConfigured) return null;
+
+  const { data, error } = await supabase
+    .from('eye_observations')
+    .select('temperature_c,humidity_pct,wind_speed_kn,wind_dir_deg,observed_at')
+    .eq('source_id', 'amp_tavolara_station')
+    .order('fetched_at', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  if (!error && data) {
+    const row = data as Record<string, unknown>;
+    const reading: AmpReading = {
+      temperatureC: numberOrNull(row.temperature_c),
+      humidityPct: numberOrNull(row.humidity_pct),
+      windKn: numberOrNull(row.wind_speed_kn),
+      windDir: numberOrNull(row.wind_dir_deg),
+      observedAt: typeof row.observed_at === 'string' ? row.observed_at : null,
+      origin: 'stazione',
+    };
+    if (reading.temperatureC != null || reading.humidityPct != null || reading.windKn != null) {
+      return reading;
+    }
+  }
+
+  const { snapshot } = await loadOcchio();
+  if (!snapshot) return null;
+  return {
+    temperatureC: snapshot.state.temperature_c,
+    humidityPct: snapshot.state.humidity_pct,
+    windKn: snapshot.state.wind_speed_kn,
+    windDir: snapshot.state.wind_dir_deg,
+    observedAt: snapshot.computedAt ?? snapshot.state.computed_at,
+    origin: 'occhio',
+  };
+}
