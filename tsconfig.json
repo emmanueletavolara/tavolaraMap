@@ -1,4 +1,11 @@
 {
   "compilerOptions": {},
-  "extends": "expo/tsconfig.base"
+  "extends": "expo/tsconfig.base",
+  "exclude": [
+    "tavolaramap",
+    "radar-durnbach",
+    "gestionale-3d",
+    "case",
+    "grok"
+  ]
 }
