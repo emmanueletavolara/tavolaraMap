@@ -1,16 +1,18 @@
-import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
-import { NavigationContainer, DefaultTheme } from '@react-navigation/native';
-import MapScreen from '../screens/MapScreen';
-import ExploreScreen from '../screens/ExploreScreen';
-import ProfileScreen from '../screens/ProfileScreen';
-import AuthScreen from '../screens/AuthScreen';
-import { useAuth } from '../contexts/AuthContext';
+import React from 'react';
 import { ActivityIndicator, View } from 'react-native';
+import { MaterialIcons } from '@expo/vector-icons';
+import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
+import { DefaultTheme, NavigationContainer } from '@react-navigation/native';
+import { useAuth } from '../contexts/AuthContext';
+import AuthScreen from '../screens/AuthScreen';
+import ExploreScreen from '../screens/ExploreScreen';
+import MapScreen from '../screens/MapScreen';
+import ProfileScreen from '../screens/ProfileScreen';
+import { MainTabParamList } from '../types/navigation';
 
-const BottomTab = createBottomTabNavigator();
+const BottomTab = createBottomTabNavigator<MainTabParamList>();
 
-// Create a custom theme that forces initial route
-const MyTheme = {
+const theme = {
   ...DefaultTheme,
   colors: {
     ...DefaultTheme.colors,
@@ -18,50 +20,67 @@ const MyTheme = {
   },
 };
 
+function AccountScreen() {
+  const { user, configured } = useAuth();
+
+  if (!configured || !user) {
+    return <AuthScreen />;
+  }
+
+  return <ProfileScreen />;
+}
+
 export default function Navigation() {
-  const { user, loading } = useAuth();
-  
+  const { user, loading, configured } = useAuth();
+
   if (loading) {
     return (
       <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center' }}>
-        <ActivityIndicator size="large" color="#0066cc" />
+        <ActivityIndicator size="large" color="#0066cc" accessibilityLabel="Caricamento" />
       </View>
     );
   }
 
+  const profileLabel = user ? 'Profilo' : configured ? 'Accedi' : 'Profilo';
+
   return (
-    <NavigationContainer theme={MyTheme}>
-      <BottomTab.Navigator 
+    <NavigationContainer theme={theme}>
+      <BottomTab.Navigator
         initialRouteName="Map"
         screenOptions={{
           headerShown: true,
           tabBarActiveTintColor: '#0066cc',
         }}
       >
-        <BottomTab.Screen 
-          name="Map" 
+        <BottomTab.Screen
+          name="Map"
           component={MapScreen}
           options={{
-            tabBarLabel: 'Map',
+            title: 'Mappa',
+            tabBarLabel: 'Mappa',
+            tabBarIcon: ({ color, size }) => <MaterialIcons name="map" color={color} size={size} />,
           }}
         />
-        <BottomTab.Screen 
-          name="Explore" 
+        <BottomTab.Screen
+          name="Explore"
           component={ExploreScreen}
           options={{
-            tabBarLabel: 'Explore',
+            title: 'Esplora',
+            tabBarLabel: 'Esplora',
+            tabBarIcon: ({ color, size }) => (
+              <MaterialIcons name="explore" color={color} size={size} />
+            ),
           }}
         />
-        <BottomTab.Screen 
-          name="Profile" 
-          component={user ? ProfileScreen : AuthScreen}
-          listeners={{
-            tabPress: e => {
-              // Don't do anything special on tab press
-            },
-          }}
+        <BottomTab.Screen
+          name="Profile"
+          component={AccountScreen}
           options={{
-            tabBarLabel: user ? 'Profile' : 'Sign In',
+            title: profileLabel,
+            tabBarLabel: profileLabel,
+            tabBarIcon: ({ color, size }) => (
+              <MaterialIcons name={user ? 'person' : 'login'} color={color} size={size} />
+            ),
           }}
         />
       </BottomTab.Navigator>

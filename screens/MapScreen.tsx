@@ -1,160 +1,171 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { View, StyleSheet, TouchableOpacity, Text, Alert } from 'react-native';
-import MapView, { Marker, PROVIDER_GOOGLE, Polyline } from 'react-native-maps';
+import React, { useEffect, useState } from 'react';
+import { Alert, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import * as Location from 'expo-location';
-import { MaterialIcons } from '@expo/vector-icons';
-import { supabase } from '../lib/supabase';
+import CategoryFilters from '../components/CategoryFilters';
+import SampleDataNotice from '../components/SampleDataNotice';
+import TavolaraMap from '../components/TavolaraMap';
+import { loadPois, PoiSource } from '../data/pois';
+import { MapCoordinate, MapPoi } from '../types/map';
 import { POI, POICategory } from '../types/poi';
-import {
-  LocationFilter,
-  INITIAL_REGION,
-  LOCATION_TRACKING_OPTIONS,
-  MAP_OPTIONS,
-  ROUTE_STYLE,
-} from '../utils/LocationFilter';
-
-const CATEGORY_ICONS: Record<POICategory, string> = {
-  beach: '🏖️',
-  mountain: '⛰️',
-  restaurant: '🍽️',
-  port: '🚢',
-  landmark: '👑',
-};
+import { POI_CATEGORIES } from '../constants/categories';
+import { LOCATION_TRACKING_OPTIONS, LocationFilter } from '../utils/LocationFilter';
 
 export default function MapScreen() {
-  const mapRef = useRef<MapView>(null);
+  const [locationFilter] = useState(() => new LocationFilter());
   const [pois, setPois] = useState<POI[]>([]);
+  const [source, setSource] = useState<PoiSource>('sample');
   const [selectedCategories, setSelectedCategories] = useState<Set<POICategory>>(
-    new Set(['beach', 'mountain', 'restaurant', 'port', 'landmark'])
+    () => new Set(POI_CATEGORIES)
   );
   const [showUserLocation, setShowUserLocation] = useState(false);
   const [userLocation, setUserLocation] = useState<Location.LocationObjectCoords | null>(null);
-  const [selectedPOI, setSelectedPOI] = useState<POI | null>(null);
-  const [routeCoordinates, setRouteCoordinates] = useState<Array<{latitude: number, longitude: number}>>([]);
-  const [locationFilter] = useState(() => new LocationFilter());
+  const [selectedPoi, setSelectedPoi] = useState<MapPoi | null>(null);
+  const [route, setRoute] = useState<MapCoordinate[]>([]);
+  const [mapHeight, setMapHeight] = useState(0);
 
   useEffect(() => {
-    fetchPOIs();
-    setupLocation();
+    let active = true;
+
+    loadPois().then((result) => {
+      if (!active) {
+        return;
+      }
+      setPois(result.pois);
+      setSource(result.source);
+    });
+
+    return () => {
+      active = false;
+    };
   }, []);
 
-  const setupLocation = async () => {
-    const { status } = await Location.requestForegroundPermissionsAsync();
-    if (status !== 'granted') {
-      Alert.alert('Errore', 'È necessario concedere i permessi GPS');
-      return;
-    }
+  useEffect(() => {
+    let cancelled = false;
+    let subscription: Location.LocationSubscription | undefined;
 
-    // Ritardiamo la visualizzazione della posizione di 8 secondi
-    setTimeout(() => {
-      setShowUserLocation(true);
-    }, 8000);
+    const start = async () => {
+      try {
+        const { status } = await Location.requestForegroundPermissionsAsync();
+        if (cancelled) {
+          return;
+        }
+        if (status !== 'granted') {
+          Alert.alert(
+            'Posizione',
+            'Senza il permesso di posizione la mappa resta utilizzabile, ma non possiamo mostrare dove ti trovi.'
+          );
+          return;
+        }
 
-    await Location.watchPositionAsync(
-      {
-        accuracy: Location.Accuracy.High,
-        timeInterval: 1000,
-        distanceInterval: 1
-      },
-      (location) => {
-        const filteredLocation = locationFilter.addLocation(location.coords);
-        setUserLocation(filteredLocation);
+        const nextSubscription = await Location.watchPositionAsync(
+          LOCATION_TRACKING_OPTIONS,
+          (location) => {
+            if (cancelled) {
+              return;
+            }
+            setUserLocation(locationFilter.addLocation(location.coords));
+            setShowUserLocation(true);
+          }
+        );
+
+        if (cancelled) {
+          nextSubscription.remove();
+          return;
+        }
+        subscription = nextSubscription;
+      } catch {
+        if (!cancelled) {
+          console.warn('Posizione non disponibile su questo dispositivo.');
+        }
       }
-    );
-  };
+    };
 
-  const fetchPOIs = async () => {
-    try {
-      const { data, error } = await supabase
-        .from('pois')
-        .select('*')
-        .order('category');
-      
-      if (error) throw error;
-      setPois(data || []);
-    } catch (error) {
-      console.error('Error fetching POIs:', error);
-    }
-  };
+    void start();
 
-  const getDirections = (destination: POI) => {
-    if (!userLocation) return;
-
-    setSelectedPOI(destination);
-    setRouteCoordinates([
-      { latitude: userLocation.latitude, longitude: userLocation.longitude },
-      { latitude: destination.latitude, longitude: destination.longitude }
-    ]);
-  };
+    return () => {
+      cancelled = true;
+      subscription?.remove();
+    };
+  }, [locationFilter]);
 
   const toggleCategory = (category: POICategory) => {
-    setSelectedCategories(prev => {
-      const newCategories = new Set(prev);
-      if (newCategories.has(category)) {
-        newCategories.delete(category);
+    setSelectedCategories((current) => {
+      const next = new Set(current);
+      if (next.has(category)) {
+        next.delete(category);
       } else {
-        newCategories.add(category);
+        next.add(category);
       }
-      return newCategories;
+      return next;
     });
   };
 
+  const selectPoi = (poi: MapPoi) => {
+    if (!userLocation) {
+      Alert.alert(
+        'Posizione',
+        'Attiva la posizione per tracciare un percorso verso questo punto.'
+      );
+      setSelectedPoi(poi);
+      setRoute([]);
+      return;
+    }
+
+    setSelectedPoi(poi);
+    setRoute([
+      { latitude: userLocation.latitude, longitude: userLocation.longitude },
+      { latitude: poi.latitude, longitude: poi.longitude },
+    ]);
+  };
+
+  const visiblePois = pois.filter((poi) => selectedCategories.has(poi.category));
+
   return (
     <View style={styles.container}>
-      <MapView
-        ref={mapRef}
-        provider={PROVIDER_GOOGLE}
-        style={styles.map}
-        initialRegion={INITIAL_REGION}
-        showsUserLocation={showUserLocation}
-        showsMyLocationButton={showUserLocation}
-        showsCompass={true}
-        showsUserLocationAccuracyCircle={false}
+      <SampleDataNotice visible={source === 'sample'} />
+      <View
+        style={styles.mapArea}
+        onLayout={(event) => {
+          const nextHeight = Math.round(event.nativeEvent.layout.height);
+          setMapHeight((current) => (current === nextHeight ? current : nextHeight));
+        }}
       >
-        {pois
-          .filter(poi => selectedCategories.has(poi.category))
-          .map(poi => (
-            <Marker
-              key={poi.id}
-              coordinate={{
-                latitude: Number(poi.latitude),
-                longitude: Number(poi.longitude),
-              }}
-              title={poi.name}
-              description={poi.description}
-              onPress={() => getDirections(poi)}
-            >
-              <Text style={styles.markerText}>
-                {CATEGORY_ICONS[poi.category] || '📍'}
-              </Text>
-            </Marker>
-          ))}
+      <TavolaraMap
+        pois={visiblePois}
+        userLocation={userLocation}
+        showUserLocation={showUserLocation}
+        route={route}
+        onSelectPoi={selectPoi}
+        viewportHeight={mapHeight}
+      />
 
-        {routeCoordinates.length > 0 && (
-          <Polyline
-            coordinates={routeCoordinates}
-            strokeColor="#0066cc"
-            strokeWidth={3}
-          />
-        )}
-      </MapView>
+      <View style={styles.filters} pointerEvents="box-none">
+        <View style={styles.filterCard} pointerEvents="auto">
+          <CategoryFilters selected={selectedCategories} onToggle={toggleCategory} />
+        </View>
+      </View>
 
-      <View style={styles.categoryFilters}>
-        {Object.entries(CATEGORY_ICONS).map(([category, icon]) => (
+      {selectedPoi ? (
+        <View style={styles.routeCard} pointerEvents="auto">
+          <Text style={styles.routeTitle}>{selectedPoi.name}</Text>
+          <Text style={styles.routeText}>
+            {route.length > 1
+              ? 'Linea retta dalla tua posizione. Non è un percorso stradale.'
+              : 'Attiva la posizione per tracciare la linea verso questo punto.'}
+          </Text>
           <TouchableOpacity
-            key={category}
-            style={[
-              styles.filterButton,
-              selectedCategories.has(category as POICategory) && styles.filterButtonActive
-            ]}
-            onPress={() => toggleCategory(category as POICategory)}
+            accessibilityRole="button"
+            accessibilityLabel="Chiudi il percorso"
+            onPress={() => {
+              setSelectedPoi(null);
+              setRoute([]);
+            }}
           >
-            <Text style={[
-              styles.filterText,
-              selectedCategories.has(category as POICategory) && styles.filterTextActive
-            ]}>{icon}</Text>
+            <Text style={styles.routeClose}>Chiudi</Text>
           </TouchableOpacity>
-        ))}
+        </View>
+      ) : null}
+
       </View>
     </View>
   );
@@ -164,36 +175,57 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
   },
-  map: {
+  mapArea: {
     flex: 1,
+    position: 'relative',
   },
-  categoryFilters: {
+  filters: {
     position: 'absolute',
-    top: 20,
-    flexDirection: 'row',
-    padding: 10,
-    backgroundColor: 'white',
-    borderRadius: 20,
-    margin: 10,
+    top: 12,
+    left: 12,
+    right: 72,
+    zIndex: 2,
   },
-  filterButton: {
-    paddingHorizontal: 15,
-    paddingVertical: 8,
-    marginHorizontal: 5,
-    borderRadius: 20,
-    backgroundColor: '#f0f0f0',
+  filterCard: {
+    alignSelf: 'flex-start',
+    maxWidth: '100%',
+    backgroundColor: '#ffffff',
+    borderRadius: 28,
+    paddingVertical: 4,
+    paddingHorizontal: 4,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.15,
+    shadowRadius: 6,
+    elevation: 4,
   },
-  filterButtonActive: {
-    backgroundColor: '#0066cc',
+  routeCard: {
+    position: 'absolute',
+    left: 12,
+    right: 12,
+    bottom: 28,
+    maxWidth: 420,
+    zIndex: 2,
+    backgroundColor: '#ffffff',
+    borderRadius: 12,
+    padding: 12,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.15,
+    shadowRadius: 6,
+    elevation: 4,
   },
-  filterText: {
-    color: '#666',
-    fontSize: 24,
+  routeTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+    marginBottom: 4,
   },
-  filterTextActive: {
-    color: 'white',
+  routeText: {
+    color: '#444',
+    marginBottom: 8,
   },
-  markerText: {
-    fontSize: 24,
-  }
+  routeClose: {
+    color: '#0066cc',
+    fontWeight: '700',
+  },
 });

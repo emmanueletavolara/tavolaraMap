@@ -1,142 +1,213 @@
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
-  View,
-  Text,
+  ActivityIndicator,
+  Alert,
+  ScrollView,
   StyleSheet,
   Switch,
-  ScrollView,
+  Text,
   TouchableOpacity,
-  ActivityIndicator,
+  View,
 } from 'react-native';
+import { CATEGORY_NAMES, isPoiCategory } from '../constants/categories';
 import { useAuth } from '../contexts/AuthContext';
 import { supabase } from '../lib/supabase';
+import { DEFAULT_TRAVEL_PREFERENCES, TravelPreferences } from '../types/auth';
 import { POI } from '../types/poi';
+
+function readVisitedPoi(row: unknown): POI | null {
+  if (!row || typeof row !== 'object') {
+    return null;
+  }
+
+  const nested = (row as { pois?: unknown }).pois;
+  const record = Array.isArray(nested) ? nested[0] : nested;
+  if (!record || typeof record !== 'object') {
+    return null;
+  }
+
+  const poi = record as Partial<POI>;
+  if (typeof poi.id !== 'string' || typeof poi.name !== 'string' || typeof poi.category !== 'string') {
+    return null;
+  }
+  if (!isPoiCategory(poi.category)) {
+    return null;
+  }
+
+  return poi as POI;
+}
 
 export default function ProfileScreen() {
   const { user, signOut } = useAuth();
   const [loading, setLoading] = useState(true);
-  const [visitedPOIs, setVisitedPOIs] = useState<POI[]>([]);
-  const [preferences, setPreferences] = useState({
-    pets: false,
-    family: false,
-    accessibility: false,
-  });
+  const [visitedPois, setVisitedPois] = useState<POI[]>([]);
+  const [preferences, setPreferences] = useState<TravelPreferences>(
+    user?.travel_preferences ?? DEFAULT_TRAVEL_PREFERENCES
+  );
 
   useEffect(() => {
     if (user) {
-      fetchUserData();
-      fetchVisitHistory();
+      setPreferences(user.travel_preferences);
     }
   }, [user]);
 
-  const fetchUserData = async () => {
-    try {
-      const { data, error } = await supabase
-        .from('user_profiles')
-        .select('travel_preferences')
-        .eq('id', user?.id)
-        .single();
-
-      if (error) throw error;
-      if (data?.travel_preferences) {
-        setPreferences(data.travel_preferences);
-      }
-    } catch (error) {
-      console.error('Error fetching user data:', error);
-    } finally {
+  useEffect(() => {
+    if (!user || !supabase) {
       setLoading(false);
+      return;
+    }
+
+    let active = true;
+    const userId = user.id;
+    const client = supabase;
+
+    const loadVisits = async () => {
+      try {
+        const { data, error } = await client
+          .from('user_interactions')
+          .select('poi_id, pois(*)')
+          .eq('user_id', userId)
+          .eq('type', 'visit')
+          .order('timestamp', { ascending: false });
+
+        if (error) {
+          throw error;
+        }
+
+        const seen = new Set<string>();
+        const visits: POI[] = [];
+        for (const row of data ?? []) {
+          const poi = readVisitedPoi(row);
+          if (!poi || seen.has(poi.id)) {
+            continue;
+          }
+          seen.add(poi.id);
+          visits.push(poi);
+        }
+
+        if (active) {
+          setVisitedPois(visits);
+        }
+      } catch {
+        if (active) {
+          console.warn('Cronologia visite non disponibile.');
+        }
+      } finally {
+        if (active) {
+          setLoading(false);
+        }
+      }
+    };
+
+    void loadVisits();
+
+    return () => {
+      active = false;
+    };
+  }, [user]);
+
+  const updatePreference = async (key: keyof TravelPreferences) => {
+    if (!supabase || !user) {
+      return;
+    }
+
+    const previous = preferences;
+    const next = { ...preferences, [key]: !preferences[key] };
+    setPreferences(next);
+
+    const { error } = await supabase
+      .from('user_profiles')
+      .update({ travel_preferences: next })
+      .eq('id', user.id);
+
+    if (error) {
+      setPreferences(previous);
+      Alert.alert('Preferenze', 'Non è stato possibile salvare la modifica.');
     }
   };
 
-  const fetchVisitHistory = async () => {
+  const handleSignOut = async () => {
     try {
-      const { data, error } = await supabase
-        .from('user_interactions')
-        .select(`
-          poi_id,
-          pois (*)
-        `)
-        .eq('user_id', user?.id)
-        .eq('type', 'visit')
-        .order('timestamp', { ascending: false });
-
-      if (error) throw error;
-      setVisitedPOIs(data?.map(item => item.pois) || []);
-    } catch (error) {
-      console.error('Error fetching visit history:', error);
-    }
-  };
-
-  const updatePreference = async (key: keyof typeof preferences) => {
-    try {
-      const newPreferences = {
-        ...preferences,
-        [key]: !preferences[key],
-      };
-
-      await supabase
-        .from('user_profiles')
-        .update({ travel_preferences: newPreferences })
-        .eq('id', user?.id);
-
-      setPreferences(newPreferences);
-    } catch (error) {
-      console.error('Error updating preferences:', error);
+      await signOut();
+    } catch (err) {
+      Alert.alert('Esci', err instanceof Error ? err.message : 'Uscita non riuscita.');
     }
   };
 
   if (loading) {
     return (
       <View style={styles.centered}>
-        <ActivityIndicator size="large" />
+        <ActivityIndicator size="large" color="#0066cc" accessibilityLabel="Caricamento" />
       </View>
     );
   }
 
   return (
-    <ScrollView style={styles.container}>
+    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
       <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Profile</Text>
+        <Text style={styles.sectionTitle}>Profilo</Text>
+        <Text style={styles.userName}>{user?.name}</Text>
         <Text style={styles.userInfo}>{user?.email}</Text>
       </View>
 
       <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Travel Preferences</Text>
+        <Text style={styles.sectionTitle}>Preferenze di viaggio</Text>
         <View style={styles.preference}>
-          <Text>Traveling with Pets</Text>
+          <Text>Viaggio con animali</Text>
           <Switch
+            accessibilityLabel="Viaggio con animali"
             value={preferences.pets}
-            onValueChange={() => updatePreference('pets')}
+            onValueChange={() => {
+              void updatePreference('pets');
+            }}
           />
         </View>
         <View style={styles.preference}>
-          <Text>Family-Friendly Places</Text>
+          <Text>Luoghi adatti alle famiglie</Text>
           <Switch
+            accessibilityLabel="Luoghi adatti alle famiglie"
             value={preferences.family}
-            onValueChange={() => updatePreference('family')}
+            onValueChange={() => {
+              void updatePreference('family');
+            }}
           />
         </View>
         <View style={styles.preference}>
-          <Text>Accessibility Needs</Text>
+          <Text>Esigenze di accessibilità</Text>
           <Switch
+            accessibilityLabel="Esigenze di accessibilità"
             value={preferences.accessibility}
-            onValueChange={() => updatePreference('accessibility')}
+            onValueChange={() => {
+              void updatePreference('accessibility');
+            }}
           />
         </View>
       </View>
 
       <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Visit History</Text>
-        {visitedPOIs.map((poi) => (
-          <View key={poi.id} style={styles.visitItem}>
-            <Text style={styles.poiName}>{poi.name}</Text>
-            <Text style={styles.poiCategory}>{poi.category}</Text>
-          </View>
-        ))}
+        <Text style={styles.sectionTitle}>Visite</Text>
+        {visitedPois.length === 0 ? (
+          <Text style={styles.userInfo}>Nessuna visita registrata.</Text>
+        ) : (
+          visitedPois.map((poi) => (
+            <View key={poi.id} style={styles.visitItem}>
+              <Text style={styles.poiName}>{poi.name}</Text>
+              <Text style={styles.poiCategory}>
+                {isPoiCategory(poi.category) ? CATEGORY_NAMES[poi.category] : poi.category}
+              </Text>
+            </View>
+          ))
+        )}
       </View>
 
-      <TouchableOpacity style={styles.signOutButton} onPress={signOut}>
-        <Text style={styles.signOutText}>Sign Out</Text>
+      <TouchableOpacity
+        style={styles.signOutButton}
+        onPress={() => {
+          void handleSignOut();
+        }}
+        accessibilityRole="button"
+      >
+        <Text style={styles.signOutText}>Esci</Text>
       </TouchableOpacity>
     </ScrollView>
   );
@@ -146,6 +217,9 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: '#f5f5f5',
+  },
+  content: {
+    paddingBottom: 24,
   },
   centered: {
     flex: 1,
@@ -162,6 +236,11 @@ const styles = StyleSheet.create({
     fontWeight: 'bold',
     marginBottom: 15,
   },
+  userName: {
+    fontSize: 16,
+    fontWeight: '600',
+    marginBottom: 4,
+  },
   userInfo: {
     fontSize: 16,
     color: '#666',
@@ -171,6 +250,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
     paddingVertical: 10,
+    gap: 12,
   },
   visitItem: {
     paddingVertical: 10,

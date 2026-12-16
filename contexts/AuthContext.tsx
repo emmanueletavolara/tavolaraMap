@@ -1,178 +1,199 @@
-import React, { createContext, useState, useContext, useEffect } from 'react';
+import React, { createContext, useContext, useEffect, useState } from 'react';
 import { supabase } from '../lib/supabase';
-import { UserProfile } from '../types/auth';
+import { parseTravelPreferences, UserProfile } from '../types/auth';
+
+type SignUpResult = 'signed-in' | 'confirm-email';
 
 interface AuthContextType {
   user: UserProfile | null;
   loading: boolean;
+  configured: boolean;
   signIn: (email: string, password: string) => Promise<void>;
-  signUp: (email: string, password: string, name: string) => Promise<void>;
+  signUp: (email: string, password: string, name: string) => Promise<SignUpResult>;
   signOut: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
-export const AuthProvider = ({ children }) => {
-  const [user, setUser] = useState<UserProfile | null>(null);
-  const [loading, setLoading] = useState(true);
+const NOT_CONFIGURED = 'Autenticazione non disponibile. Configura Supabase nel file .env.';
 
-  const fetchUserProfile = async (userId: string) => {
-    try {
-      const { data, error } = await supabase
-        .from('user_profiles')
-        .select('*')
-        .eq('id', userId)
-        .single();
+function toProfile(row: unknown): UserProfile | null {
+  if (!row || typeof row !== 'object') {
+    return null;
+  }
 
-      if (error) throw error;
-      if (data) {
-        setUser(data);
-      } else {
-        setUser(null);
-        // If no profile exists, sign out
-        await supabase.auth.signOut();
-      }
-    } catch (error) {
-      console.error('Error fetching user profile:', error);
-      setUser(null);
-      // If error occurs, sign out
-      await supabase.auth.signOut();
-    } finally {
-      setLoading(false);
-    }
+  const record = row as Record<string, unknown>;
+  if (typeof record.id !== 'string') {
+    return null;
+  }
+
+  return {
+    id: record.id,
+    email: typeof record.email === 'string' ? record.email : '',
+    name: typeof record.name === 'string' ? record.name : '',
+    avatar_url: typeof record.avatar_url === 'string' ? record.avatar_url : null,
+    travel_preferences: parseTravelPreferences(record.travel_preferences),
+    created_at: typeof record.created_at === 'string' ? record.created_at : '',
   };
+}
 
-  // Check the useEffect in AuthContext
+async function fetchProfile(userId: string): Promise<UserProfile | null> {
+  if (!supabase) {
+    return null;
+  }
+
+  const { data, error } = await supabase
+    .from('user_profiles')
+    .select('*')
+    .eq('id', userId)
+    .maybeSingle();
+
+  if (error) {
+    throw error;
+  }
+
+  return toProfile(data);
+}
+
+export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const [user, setUser] = useState<UserProfile | null>(null);
+  const [loading, setLoading] = useState(supabase !== null);
+  const configured = supabase !== null;
+
   useEffect(() => {
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      if (session?.user) {
-        fetchUserProfile(session.user.id);
-      } else {
+    if (!supabase) {
+      setUser(null);
+      setLoading(false);
+      return;
+    }
+
+    let active = true;
+    const client = supabase;
+
+    const applySession = (userId: string | undefined) => {
+      if (!userId) {
         setUser(null);
         setLoading(false);
+        return;
       }
-    });
-  
-    const { data: { subscription } } = supabase.auth.onAuthStateChange(
-      async (event, session) => {
-        console.log('Auth state changed:', event, session);
-        if (session?.user) {
-          await fetchUserProfile(session.user.id);
-        } else {
+
+      void fetchProfile(userId)
+        .then((profile) => {
+          if (!active) {
+            return;
+          }
+          setUser(profile);
+          setLoading(false);
+        })
+        .catch(() => {
+          if (!active) {
+            return;
+          }
           setUser(null);
           setLoading(false);
-        }
+        });
+    };
+
+    void client.auth.getSession().then(({ data: { session } }) => {
+      if (!active) {
+        return;
       }
-    );
-  
+      applySession(session?.user.id);
+    }).catch(() => {
+      if (!active) {
+        return;
+      }
+      setUser(null);
+      setLoading(false);
+    });
+
+    const {
+      data: { subscription },
+    } = client.auth.onAuthStateChange((_event, session) => {
+      setTimeout(() => {
+        if (active) {
+          applySession(session?.user.id);
+        }
+      }, 0);
+    });
+
     return () => {
+      active = false;
       subscription.unsubscribe();
     };
   }, []);
 
-  interface UserProfile {
-    id: string;
-    name: string;
-    email: string;
-    avatar_url?: string;
-    travels_with_pets: boolean;
-    travels_with_family: boolean;
-    disability_needs: any;
-    other_preferences: any;
-    created_at: string;
-  }
-  
-  const signUp = async (email: string, password: string, name: string) => {
-    try {
-      // First create the auth user
-      const { data: authData, error: authError } = await supabase.auth.signUp({
-        email,
-        password,
-      });
-  
-      if (authError) throw authError;
-  
-      if (authData.user) {
-        // Create the user profile immediately after auth
-        const { error: profileError } = await supabase
-          .from('user_profiles')
-          .insert([
-            {
-              id: authData.user.id,  // This must match the auth.users id
-              name: name,
-              email: email,
-              travels_with_pets: false,
-              travels_with_family: false,
-              disability_needs: {},
-              other_preferences: {}
-            }
-          ])
-          .select()
-          .single();
-  
-        if (profileError) {
-          console.error('Profile creation error:', profileError);
-          // If profile creation fails, we should clean up
-          await supabase.auth.signOut();
-          throw new Error('Failed to create user profile');
-        }
-      }
-  
-      return authData;
-    } catch (error) {
-      console.error('Signup process failed:', error);
+  const signUp = async (email: string, password: string, name: string): Promise<SignUpResult> => {
+    if (!supabase) {
+      throw new Error(NOT_CONFIGURED);
+    }
+
+    // Il nome è solo un dato di profilo: lo copia il trigger dal metadata di iscrizione.
+    const { data, error } = await supabase.auth.signUp({
+      email,
+      password,
+      options: { data: { name } },
+    });
+
+    if (error) {
       throw error;
     }
+
+    if (!data.session || !data.user) {
+      return 'confirm-email';
+    }
+
+    const profile = await fetchProfile(data.user.id);
+    setUser(profile);
+    return 'signed-in';
   };
 
   const signIn = async (email: string, password: string) => {
-    try {
-      const { data: authData, error: authError } = await supabase.auth.signInWithPassword({
-        email,
-        password,
-      });
-  
-      if (authError) throw authError;
-  
-      if (authData.user) {
-        // Check if user profile exists
-        const { data: profileData, error: profileError } = await supabase
-          .from('user_profiles')
-          .select('*')
-          .eq('id', authData.user.id)
-          .single();
-  
-        if (profileError || !profileData) {
-          // If no profile exists, sign out and throw error
-          await supabase.auth.signOut();
-          throw new Error('User profile not found. Please sign up first.');
-        }
-  
-        setUser(profileData);
-        return authData;
-      }
-    } catch (error) {
-      console.error('Sign in failed:', error);
+    if (!supabase) {
+      throw new Error(NOT_CONFIGURED);
+    }
+
+    const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+    if (error) {
       throw error;
     }
+    if (!data.user) {
+      throw new Error('Accesso non riuscito.');
+    }
+
+    const profile = await fetchProfile(data.user.id);
+    if (!profile) {
+      await supabase.auth.signOut();
+      throw new Error('Profilo non trovato. Registrati di nuovo.');
+    }
+
+    setUser(profile);
   };
 
   const signOut = async () => {
+    if (!supabase) {
+      setUser(null);
+      return;
+    }
+
     const { error } = await supabase.auth.signOut();
-    if (error) throw error;
+    if (error) {
+      throw error;
+    }
+    setUser(null);
   };
 
   return (
-    <AuthContext.Provider value={{ user, loading, signIn, signUp, signOut }}>
+    <AuthContext.Provider value={{ user, loading, configured, signIn, signUp, signOut }}>
       {children}
     </AuthContext.Provider>
   );
-};
+}
 
-export const useAuth = () => {
+export function useAuth() {
   const context = useContext(AuthContext);
   if (context === undefined) {
-    throw new Error('useAuth must be used within an AuthProvider');
+    throw new Error('useAuth deve essere usato dentro AuthProvider');
   }
   return context;
-};
+}

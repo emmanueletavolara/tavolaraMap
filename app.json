@@ -22,7 +22,17 @@
       }
     },
     "web": {
-      "favicon": "./assets/favicon.png"
-    }
+      "favicon": "./assets/favicon.png",
+      "bundler": "metro"
+    },
+    "plugins": [
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Tavolara Map usa la tua posizione per mostrarti sulla mappa e indicare la direzione verso un punto di interesse."
+        }
+      ],
+      "expo-asset"
+    ]
   }
 }

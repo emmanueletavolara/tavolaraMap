@@ -1,128 +1,100 @@
-import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, FlatList, TouchableOpacity, Image } from 'react-native';
-import { supabase } from '../lib/supabase';
+import React, { useEffect, useState } from 'react';
+import {
+  ActivityIndicator,
+  FlatList,
+  Image,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import CategoryFilters from '../components/CategoryFilters';
+import SampleDataNotice from '../components/SampleDataNotice';
+import { CATEGORY_ICONS, CATEGORY_NAMES, POI_CATEGORIES } from '../constants/categories';
+import { loadPois, PoiSource } from '../data/pois';
 import { POI, POICategory } from '../types/poi';
-import { ScrollView } from 'react-native';
-
-const CATEGORY_ICONS: Record<POICategory, string> = {
-  beach: '🏖️',    // include spiagge, servizi balneari, chioschi
-  mountain: '⛰️',  // include sentieri, punti panoramici, aree pic-nic
-  restaurant: '🍽️', // include ristoranti, bar, aree ristoro
-  port: '🚢',     // include approdi, pontili, servizi nautici
-  landmark: '👑',  // include punti di interesse storico-culturali
-};
-
-const CATEGORY_NAMES: Record<POICategory, string> = {
-  beach: 'Beaches',
-  mountain: 'Mountains',
-  restaurant: 'Restaurants',
-  port: 'Ports',
-  landmark: 'Landmarks',
-};
 
 export default function ExploreScreen() {
   const [pois, setPois] = useState<POI[]>([]);
+  const [source, setSource] = useState<PoiSource>('sample');
   const [loading, setLoading] = useState(true);
   const [selectedCategories, setSelectedCategories] = useState<Set<POICategory>>(
-    new Set(['beach', 'mountain', 'restaurant', 'port', 'landmark'])
+    () => new Set(POI_CATEGORIES)
   );
 
+  const refresh = async () => {
+    setLoading(true);
+    const result = await loadPois();
+    setPois(result.pois);
+    setSource(result.source);
+    setLoading(false);
+  };
+
   useEffect(() => {
-    fetchPOIs();
+    void refresh();
   }, []);
 
   const toggleCategory = (category: POICategory) => {
-    setSelectedCategories(prev => {
-      const newCategories = new Set(prev);
-      if (newCategories.has(category)) {
-        newCategories.delete(category);
+    setSelectedCategories((current) => {
+      const next = new Set(current);
+      if (next.has(category)) {
+        next.delete(category);
       } else {
-        newCategories.add(category);
+        next.add(category);
       }
-      return newCategories;
+      return next;
     });
   };
 
-  const fetchPOIs = async () => {
-    try {
-      setLoading(true);
-      const { data, error } = await supabase
-        .from('pois')
-        .select('*')
-        .order('name');
-
-      if (error) throw error;
-      setPois(data || []);
-    } catch (error) {
-      console.error('Error fetching POIs:', error);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const renderPOIItem = ({ item }: { item: POI }) => (
-    <TouchableOpacity style={styles.poiCard}>
-      {item.images_urls?.[0] && (
-        <Image 
-          source={{ uri: item.images_urls[0] }}
-          style={styles.poiImage}
-        />
-      )}
-      <View style={styles.poiContent}>
-        <Text style={styles.poiTitle}>{item.name}</Text>
-        <Text style={styles.poiCategory}>
-          {CATEGORY_ICONS[item.category]} {CATEGORY_NAMES[item.category]}
-        </Text>
-        <Text style={styles.poiDescription}>{item.description}</Text>
-        
-        {item.opening_hours && (
-          <Text style={styles.poiInfo}>⏰ {item.opening_hours}</Text>
-        )}
-        {item.price_info && (
-          <Text style={styles.poiInfo}>💰 {item.price_info}</Text>
-        )}
-        {item.booking_required && (
-          <Text style={styles.poiInfo}>📅 Prenotazione necessaria</Text>
-        )}
-        {item.contact_info && (
-          <Text style={styles.poiInfo}>📞 {item.contact_info}</Text>
-        )}
-      </View>
-    </TouchableOpacity>
-  );
-
-  const filteredPOIs = pois.filter(poi => selectedCategories.has(poi.category));
+  const filteredPois = pois.filter((poi) => selectedCategories.has(poi.category));
 
   return (
     <View style={styles.container}>
       <View style={styles.categoryFilter}>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-          {Object.entries(CATEGORY_ICONS).map(([category, icon]) => (
-            <TouchableOpacity
-              key={category}
-              style={[
-                styles.filterButton,
-                selectedCategories.has(category as POICategory) && styles.filterButtonActive
-              ]}
-              onPress={() => toggleCategory(category as POICategory)}
-            >
-              <Text style={[
-                styles.filterText,
-                selectedCategories.has(category as POICategory) && styles.filterTextActive
-              ]}>{icon}</Text>
-            </TouchableOpacity>
-          ))}
-        </ScrollView>
+        <CategoryFilters selected={selectedCategories} onToggle={toggleCategory} />
       </View>
-
-      <FlatList
-        data={filteredPOIs}
-        renderItem={renderPOIItem}
-        keyExtractor={item => item.id}
-        contentContainerStyle={styles.listContainer}
-        refreshing={loading}
-        onRefresh={fetchPOIs}
-      />
+      <SampleDataNotice visible={source === 'sample'} />
+      {loading && pois.length === 0 ? (
+        <View style={styles.centered}>
+          <ActivityIndicator size="large" color="#0066cc" accessibilityLabel="Caricamento" />
+        </View>
+      ) : (
+        <FlatList
+          data={filteredPois}
+          keyExtractor={(item) => item.id}
+          contentContainerStyle={styles.listContainer}
+          refreshing={loading}
+          onRefresh={() => {
+            void refresh();
+          }}
+          ListEmptyComponent={
+            <Text style={styles.empty}>Nessun punto di interesse per i filtri selezionati.</Text>
+          }
+          renderItem={({ item }) => {
+            const imageUrl = item.images_urls[0];
+            return (
+              <View style={styles.poiCard}>
+                {imageUrl ? <Image source={{ uri: imageUrl }} style={styles.poiImage} /> : null}
+                <View style={styles.poiContent}>
+                  <Text style={styles.poiTitle}>{item.name}</Text>
+                  <Text style={styles.poiCategory}>
+                    {CATEGORY_ICONS[item.category]} {CATEGORY_NAMES[item.category]}
+                  </Text>
+                  <Text style={styles.poiDescription}>{item.description}</Text>
+                  {item.opening_hours ? <Text style={styles.poiInfo}>Orari: {item.opening_hours}</Text> : null}
+                  {item.price_info ? <Text style={styles.poiInfo}>Prezzi: {item.price_info}</Text> : null}
+                  {item.booking_required ? (
+                    <Text style={styles.poiInfo}>Prenotazione necessaria</Text>
+                  ) : null}
+                  {item.contact_info ? <Text style={styles.poiInfo}>Contatto: {item.contact_info}</Text> : null}
+                  {item.accessibility_info ? (
+                    <Text style={styles.poiInfo}>Accesso: {item.accessibility_info}</Text>
+                  ) : null}
+                </View>
+              </View>
+            );
+          }}
+        />
+      )}
     </View>
   );
 }
@@ -132,33 +104,31 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: '#f5f5f5',
   },
+  centered: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
   categoryFilter: {
-    padding: 10,
-    backgroundColor: 'white',
-  },
-  filterButton: {
-    paddingHorizontal: 15,
     paddingVertical: 8,
-    marginHorizontal: 5,
-    borderRadius: 20,
-    backgroundColor: '#f0f0f0',
-  },
-  filterButtonActive: {
-    backgroundColor: '#0066cc',
-  },
-  filterText: {
-    color: '#666',
-  },
-  filterTextActive: {
-    color: 'white',
+    paddingHorizontal: 6,
+    backgroundColor: '#ffffff',
   },
   listContainer: {
     padding: 10,
+    flexGrow: 1,
+  },
+  empty: {
+    textAlign: 'center',
+    color: '#666',
+    marginTop: 32,
+    paddingHorizontal: 24,
   },
   poiCard: {
-    backgroundColor: 'white',
+    backgroundColor: '#ffffff',
     borderRadius: 10,
     marginBottom: 10,
+    overflow: 'hidden',
     elevation: 2,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 2 },
@@ -185,8 +155,6 @@ const styles = StyleSheet.create({
   poiImage: {
     width: '100%',
     height: 200,
-    borderTopLeftRadius: 10,
-    borderTopRightRadius: 10,
   },
   poiInfo: {
     fontSize: 14,
