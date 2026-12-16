@@ -1,5 +1,5 @@
 import { CadastralCollection } from '../data/cadastral';
-import { POICategory } from './poi';
+import { PoiAreaGeometry, POICategory, PoiIdentity } from './poi';
 
 export type MapCoordinate = {
   latitude: number;
@@ -13,6 +13,9 @@ export type MapPoi = {
   category: POICategory;
   latitude: number;
   longitude: number;
+  identities?: PoiIdentity[];
+  area_geojson?: PoiAreaGeometry | null;
+  area_m2?: number | null;
 };
 
 export type TavolaraMapProps = {
@@ -25,4 +28,21 @@ export type TavolaraMapProps = {
   viewportHeight?: number;
   cadastral?: CadastralCollection | null;
   showCadastral?: boolean;
+};
+
+export type PoiEditorMode = 'point' | 'area';
+
+export type PoiAreaEditorMapProps = {
+  mode: PoiEditorMode;
+  point: MapCoordinate | null;
+  vertices: MapCoordinate[];
+  accentColor: string;
+  existingPois?: MapPoi[];
+  editingPoiId?: string | null;
+  cadastral?: CadastralCollection | null;
+  showCadastral?: boolean;
+  viewportHeight?: number;
+  onSetPoint: (coord: MapCoordinate) => void;
+  onAddVertex: (coord: MapCoordinate) => void;
+  onMoveVertex: (index: number, coord: MapCoordinate) => void;
 };

@@ -166,6 +166,7 @@ export default function WeatherScreen() {
                 }
               >
                 {source.name}
+                {source.status === 'stale' ? ' (dato non recente)' : ''}
                 {source.page_url ? ' — apri la pagina' : ''}
               </Text>
             ))}

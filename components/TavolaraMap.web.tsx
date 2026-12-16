@@ -3,6 +3,7 @@ import { StyleSheet, View } from 'react-native';
 import {
   GeoJSONSource,
   Map as MapLibreMap,
+  MapLayerMouseEvent,
   Marker,
   NavigationControl,
 } from 'maplibre-gl';
@@ -32,6 +33,24 @@ function markerButton(label: string, glyph: string): HTMLButtonElement {
   button.style.padding = '0';
   button.style.cursor = 'pointer';
   return button;
+}
+
+function buildPoiAreasGeoJson(pois: MapPoi[]): GeoJSON.FeatureCollection {
+  const features: GeoJSON.Feature[] = [];
+  for (const poi of pois) {
+    if (!poi.area_geojson) continue;
+    const color = poi.identities?.[0]?.color ?? '#0066cc';
+    features.push({
+      type: 'Feature',
+      properties: {
+        poi_id: poi.id,
+        name: poi.name,
+        color,
+      },
+      geometry: poi.area_geojson as GeoJSON.Geometry,
+    });
+  }
+  return { type: 'FeatureCollection', features };
 }
 
 const EMPTY_CADASTRAL = { type: 'FeatureCollection' as const, features: [] };
@@ -72,12 +91,57 @@ export default function TavolaraMap({
     map.addControl(new NavigationControl({ showCompass: true }), 'top-right');
     mapRef.current = map;
 
+    const handleAreaClick = (event: MapLayerMouseEvent) => {
+      const feature = event.features?.[0];
+      const poiId = feature?.properties?.poi_id;
+      if (typeof poiId !== 'string') return;
+      const found = overlayRef.current.pois.find((p) => p.id === poiId);
+      if (found) {
+        onSelectRef.current(found);
+      }
+    };
+
     const syncOverlays = () => {
       if (!map.isStyleLoaded()) {
         return;
       }
 
       const state = overlayRef.current;
+
+      // Aree poligonali associate ai POI
+      const poiAreasData = buildPoiAreasGeoJson(state.pois);
+      const existingAreas = map.getSource('poi-areas');
+      if (existingAreas instanceof GeoJSONSource) {
+        existingAreas.setData(poiAreasData);
+      } else {
+        map.addSource('poi-areas', { type: 'geojson', data: poiAreasData });
+        map.addLayer({
+          id: 'poi-areas-fill',
+          type: 'fill',
+          source: 'poi-areas',
+          paint: {
+            'fill-color': ['coalesce', ['get', 'color'], '#0066cc'],
+            'fill-opacity': 0.24,
+          },
+        });
+        map.addLayer({
+          id: 'poi-areas-line',
+          type: 'line',
+          source: 'poi-areas',
+          paint: {
+            'line-color': ['coalesce', ['get', 'color'], '#0066cc'],
+            'line-width': 2,
+          },
+        });
+        map.on('click', 'poi-areas-fill', handleAreaClick);
+        map.on('mouseenter', 'poi-areas-fill', () => {
+          map.getCanvas().style.cursor = 'pointer';
+        });
+        map.on('mouseleave', 'poi-areas-fill', () => {
+          map.getCanvas().style.cursor = '';
+        });
+      }
+
       markersRef.current.forEach((marker) => marker.remove());
       markersRef.current = state.pois.map((poi) => {
         const element = markerButton(poi.name, CATEGORY_ICONS[poi.category]);

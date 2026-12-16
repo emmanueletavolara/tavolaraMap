@@ -23,7 +23,10 @@
     },
     "web": {
       "favicon": "./assets/favicon.png",
-      "bundler": "metro"
+      "bundler": "metro",
+      "lang": "it",
+      "name": "TavolaraMap",
+      "description": "Mappa interattiva, meteo e vista 3D dell'isola di Tavolara."
     },
     "plugins": [
       [

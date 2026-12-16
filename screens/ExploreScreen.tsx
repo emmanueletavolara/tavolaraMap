@@ -1,38 +1,48 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
   Image,
+  ScrollView,
   StyleSheet,
   Text,
+  TouchableOpacity,
   View,
 } from 'react-native';
+import { useFocusEffect } from '@react-navigation/native';
 import CategoryFilters from '../components/CategoryFilters';
+import IdentityBadges from '../components/IdentityBadges';
 import SampleDataNotice from '../components/SampleDataNotice';
-import { CATEGORY_ICONS, CATEGORY_NAMES, POI_CATEGORIES } from '../constants/categories';
 import { isSupabaseConfigured } from '../config/env';
-import { loadPois, PoiSource } from '../data/pois';
-import { POI, POICategory } from '../types/poi';
+import { CATEGORY_ICONS, CATEGORY_NAMES, POI_CATEGORIES } from '../constants/categories';
+import { loadIdentities, loadPois, PoiSource } from '../data/pois';
+import { POI, POICategory, PoiIdentity } from '../types/poi';
+import { formatAreaM2 } from '../utils/geometry';
 
 export default function ExploreScreen() {
   const [pois, setPois] = useState<POI[]>([]);
+  const [identities, setIdentities] = useState<PoiIdentity[]>([]);
   const [source, setSource] = useState<PoiSource>('sample');
   const [loading, setLoading] = useState(true);
   const [selectedCategories, setSelectedCategories] = useState<Set<POICategory>>(
     () => new Set(POI_CATEGORIES)
   );
+  const [selectedIdentitySlug, setSelectedIdentitySlug] = useState<string | null>(null);
 
-  const refresh = async () => {
+  const refresh = useCallback(async () => {
     setLoading(true);
-    const result = await loadPois();
-    setPois(result.pois);
-    setSource(result.source);
+    const [poisResult, identitiesResult] = await Promise.all([loadPois(), loadIdentities()]);
+    setPois(poisResult.pois);
+    setSource(poisResult.source);
+    setIdentities(identitiesResult.identities);
     setLoading(false);
-  };
-
-  useEffect(() => {
-    void refresh();
   }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      void refresh();
+    }, [refresh])
+  );
 
   const toggleCategory = (category: POICategory) => {
     setSelectedCategories((current) => {
@@ -46,12 +56,73 @@ export default function ExploreScreen() {
     });
   };
 
-  const filteredPois = pois.filter((poi) => selectedCategories.has(poi.category));
+  const filteredPois = useMemo(
+    () =>
+      pois.filter((poi) => {
+        if (!selectedCategories.has(poi.category)) {
+          return false;
+        }
+        if (selectedIdentitySlug) {
+          return poi.identities.some((item) => item.slug === selectedIdentitySlug);
+        }
+        return true;
+      }),
+    [pois, selectedCategories, selectedIdentitySlug]
+  );
 
   return (
     <View style={styles.container}>
       <View style={styles.categoryFilter}>
         <CategoryFilters selected={selectedCategories} onToggle={toggleCategory} />
+        {identities.length > 0 ? (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.identityFilterRow}
+          >
+            <TouchableOpacity
+              style={[
+                styles.identityFilterChip,
+                selectedIdentitySlug === null ? styles.identityFilterChipActive : null,
+              ]}
+              onPress={() => setSelectedIdentitySlug(null)}
+              accessibilityRole="button"
+            >
+              <Text
+                style={[
+                  styles.identityFilterText,
+                  selectedIdentitySlug === null ? styles.identityFilterTextActive : null,
+                ]}
+              >
+                Tutte le identità
+              </Text>
+            </TouchableOpacity>
+            {identities.map((identity) => {
+              const active = selectedIdentitySlug === identity.slug;
+              return (
+                <TouchableOpacity
+                  key={identity.id}
+                  style={[
+                    styles.identityFilterChip,
+                    { borderColor: identity.color },
+                    active ? { backgroundColor: identity.color } : null,
+                  ]}
+                  onPress={() => setSelectedIdentitySlug(active ? null : identity.slug)}
+                  accessibilityRole="button"
+                >
+                  <Text
+                    style={[
+                      styles.identityFilterText,
+                      { color: active ? '#ffffff' : identity.color },
+                    ]}
+                  >
+                    {identity.name}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </ScrollView>
+        ) : null}
       </View>
       <SampleDataNotice
         mode={source === 'supabase' ? 'hidden' : isSupabaseConfigured ? 'empty' : 'offline'}
@@ -82,13 +153,23 @@ export default function ExploreScreen() {
                   <Text style={styles.poiCategory}>
                     {CATEGORY_ICONS[item.category]} {CATEGORY_NAMES[item.category]}
                   </Text>
+                  <IdentityBadges identities={item.identities} />
+                  {item.area_m2 ? (
+                    <Text style={styles.areaInfo}>Area mappata: {formatAreaM2(item.area_m2)}</Text>
+                  ) : null}
                   <Text style={styles.poiDescription}>{item.description}</Text>
-                  {item.opening_hours ? <Text style={styles.poiInfo}>Orari: {item.opening_hours}</Text> : null}
-                  {item.price_info ? <Text style={styles.poiInfo}>Prezzi: {item.price_info}</Text> : null}
+                  {item.opening_hours ? (
+                    <Text style={styles.poiInfo}>Orari: {item.opening_hours}</Text>
+                  ) : null}
+                  {item.price_info ? (
+                    <Text style={styles.poiInfo}>Prezzi: {item.price_info}</Text>
+                  ) : null}
                   {item.booking_required ? (
                     <Text style={styles.poiInfo}>Prenotazione necessaria</Text>
                   ) : null}
-                  {item.contact_info ? <Text style={styles.poiInfo}>Contatto: {item.contact_info}</Text> : null}
+                  {item.contact_info ? (
+                    <Text style={styles.poiInfo}>Contatto: {item.contact_info}</Text>
+                  ) : null}
                   {item.accessibility_info ? (
                     <Text style={styles.poiInfo}>Accesso: {item.accessibility_info}</Text>
                   ) : null}
@@ -116,6 +197,31 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     paddingHorizontal: 6,
     backgroundColor: '#ffffff',
+  },
+  identityFilterRow: {
+    paddingHorizontal: 6,
+    paddingTop: 8,
+    gap: 8,
+  },
+  identityFilterChip: {
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#cbd5e1',
+    backgroundColor: '#ffffff',
+  },
+  identityFilterChipActive: {
+    backgroundColor: '#1f2937',
+    borderColor: '#1f2937',
+  },
+  identityFilterText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#374151',
+  },
+  identityFilterTextActive: {
+    color: '#ffffff',
   },
   listContainer: {
     padding: 10,
@@ -149,11 +255,18 @@ const styles = StyleSheet.create({
   poiCategory: {
     fontSize: 14,
     color: '#666',
-    marginBottom: 5,
+    marginBottom: 4,
+  },
+  areaInfo: {
+    fontSize: 13,
+    color: '#2e7d32',
+    fontWeight: '600',
+    marginBottom: 4,
   },
   poiDescription: {
     fontSize: 14,
     color: '#444',
+    marginTop: 4,
   },
   poiImage: {
     width: '100%',

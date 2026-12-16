@@ -1,25 +1,30 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Alert, Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
-import { NavigationProp, useNavigation } from '@react-navigation/native';
+import { NavigationProp, useFocusEffect, useNavigation } from '@react-navigation/native';
 import * as Location from 'expo-location';
 import CategoryFilters from '../components/CategoryFilters';
+import IdentityBadges from '../components/IdentityBadges';
 import SampleDataNotice from '../components/SampleDataNotice';
 import TavolaraMap from '../components/TavolaraMap';
-import { CadastralCollection, loadCadastralParcels } from '../data/cadastral';
-import { loadPois, PoiSource } from '../data/pois';
 import { isSupabaseConfigured } from '../config/env';
+import { POI_CATEGORIES } from '../constants/categories';
+import { useAuth } from '../contexts/AuthContext';
+import { CadastralCollection, loadCadastralParcels } from '../data/cadastral';
+import { checkIsPoiEditor, loadPois, PoiSource } from '../data/pois';
 import { MapCoordinate, MapPoi } from '../types/map';
 import { RootStackParamList } from '../types/navigation';
 import { POI, POICategory } from '../types/poi';
-import { POI_CATEGORIES } from '../constants/categories';
+import { formatAreaM2 } from '../utils/geometry';
 import { LOCATION_TRACKING_OPTIONS, LocationFilter } from '../utils/LocationFilter';
 
 export default function MapScreen() {
   const navigation = useNavigation<NavigationProp<RootStackParamList>>();
+  const { user } = useAuth();
   const [locationFilter] = useState(() => new LocationFilter());
   const [pois, setPois] = useState<POI[]>([]);
   const [source, setSource] = useState<PoiSource>('sample');
+  const [isEditor, setIsEditor] = useState(false);
   const [selectedCategories, setSelectedCategories] = useState<Set<POICategory>>(
     () => new Set(POI_CATEGORIES)
   );
@@ -32,21 +37,37 @@ export default function MapScreen() {
   const [cadastral, setCadastral] = useState<CadastralCollection | null>(null);
   const [cadastralError, setCadastralError] = useState('');
 
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+
+      loadPois().then((result) => {
+        if (!active) {
+          return;
+        }
+        setPois(result.pois);
+        setSource(result.source);
+      });
+
+      return () => {
+        active = false;
+      };
+    }, [])
+  );
+
   useEffect(() => {
     let active = true;
-
-    loadPois().then((result) => {
-      if (!active) {
-        return;
-      }
-      setPois(result.pois);
-      setSource(result.source);
+    if (!user) {
+      setIsEditor(false);
+      return;
+    }
+    void checkIsPoiEditor().then((allowed) => {
+      if (active) setIsEditor(allowed);
     });
-
     return () => {
       active = false;
     };
-  }, []);
+  }, [user]);
 
   useEffect(() => {
     let cancelled = false;
@@ -149,15 +170,26 @@ export default function MapScreen() {
       <SampleDataNotice
         mode={source === 'supabase' ? 'hidden' : isSupabaseConfigured ? 'empty' : 'offline'}
       />
-      <TouchableOpacity
-        style={styles.webcamButton}
-        accessibilityRole="button"
-        accessibilityLabel="Webcam Live"
-        onPress={() => navigation.navigate('WebcamLive')}
-      >
-        <MaterialIcons name="videocam" color="#ffffff" size={22} />
-        <Text style={styles.webcamLabel}>Webcam Live</Text>
-      </TouchableOpacity>
+      <View style={styles.topActions}>
+        <TouchableOpacity
+          style={styles.webcamButton}
+          accessibilityRole="button"
+          accessibilityLabel="Webcam Live"
+          onPress={() => navigation.navigate('WebcamLive')}
+        >
+          <MaterialIcons name="videocam" color="#ffffff" size={22} />
+          <Text style={styles.webcamLabel}>Webcam Live</Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={styles.poiEditorButton}
+          accessibilityRole="button"
+          accessibilityLabel="Gestisci punti di interesse e aree"
+          onPress={() => navigation.navigate('PoiEditor')}
+        >
+          <MaterialIcons name="add-location-alt" color="#ffffff" size={20} />
+          <Text style={styles.poiEditorLabel}>Gestisci POI</Text>
+        </TouchableOpacity>
+      </View>
       <View
         style={styles.mapArea}
         onLayout={(event) => {
@@ -165,57 +197,70 @@ export default function MapScreen() {
           setMapHeight((current) => (current === nextHeight ? current : nextHeight));
         }}
       >
-      <TavolaraMap
-        pois={visiblePois}
-        userLocation={userLocation}
-        showUserLocation={showUserLocation}
-        route={route}
-        onSelectPoi={selectPoi}
-        viewportHeight={mapHeight}
-        cadastral={cadastral}
-        showCadastral={showCadastral}
-      />
+        <TavolaraMap
+          pois={visiblePois}
+          userLocation={userLocation}
+          showUserLocation={showUserLocation}
+          route={route}
+          onSelectPoi={selectPoi}
+          viewportHeight={mapHeight}
+          cadastral={cadastral}
+          showCadastral={showCadastral}
+        />
 
-      <View style={styles.filters} pointerEvents="box-none">
-        <View style={styles.filterCard} pointerEvents="auto">
-          <CategoryFilters selected={selectedCategories} onToggle={toggleCategory} />
-          {Platform.OS === 'web' ? (
-            <TouchableOpacity
-              accessibilityRole="button"
-              accessibilityState={{ selected: showCadastral }}
-              style={[styles.cadastralButton, showCadastral ? styles.cadastralButtonOn : null]}
-              onPress={toggleCadastral}
-            >
-              <Text style={[styles.cadastralText, showCadastral ? styles.cadastralTextOn : null]}>
-                Catasto
-              </Text>
-            </TouchableOpacity>
-          ) : null}
+        <View style={styles.filters} pointerEvents="box-none">
+          <View style={styles.filterCard} pointerEvents="auto">
+            <CategoryFilters selected={selectedCategories} onToggle={toggleCategory} />
+            {Platform.OS === 'web' ? (
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityState={{ selected: showCadastral }}
+                style={[styles.cadastralButton, showCadastral ? styles.cadastralButtonOn : null]}
+                onPress={toggleCadastral}
+              >
+                <Text style={[styles.cadastralText, showCadastral ? styles.cadastralTextOn : null]}>
+                  Catasto
+                </Text>
+              </TouchableOpacity>
+            ) : null}
+          </View>
+          {cadastralError ? <Text style={styles.cadastralError}>{cadastralError}</Text> : null}
         </View>
-        {cadastralError ? <Text style={styles.cadastralError}>{cadastralError}</Text> : null}
-      </View>
 
-      {selectedPoi ? (
-        <View style={styles.routeCard} pointerEvents="auto">
-          <Text style={styles.routeTitle}>{selectedPoi.name}</Text>
-          <Text style={styles.routeText}>
-            {route.length > 1
-              ? 'Linea retta dalla tua posizione. Non è un percorso stradale.'
-              : 'Attiva la posizione per tracciare la linea verso questo punto.'}
-          </Text>
-          <TouchableOpacity
-            accessibilityRole="button"
-            accessibilityLabel="Chiudi il percorso"
-            onPress={() => {
-              setSelectedPoi(null);
-              setRoute([]);
-            }}
-          >
-            <Text style={styles.routeClose}>Chiudi</Text>
-          </TouchableOpacity>
-        </View>
-      ) : null}
-
+        {selectedPoi ? (
+          <View style={styles.routeCard} pointerEvents="auto">
+            <Text style={styles.routeTitle}>{selectedPoi.name}</Text>
+            <IdentityBadges identities={selectedPoi.identities} compact />
+            {selectedPoi.area_m2 ? (
+              <Text style={styles.areaBadge}>Area mappata: {formatAreaM2(selectedPoi.area_m2)}</Text>
+            ) : null}
+            <Text style={styles.routeText}>
+              {route.length > 1
+                ? 'Linea retta dalla tua posizione. Non è un percorso stradale.'
+                : 'Attiva la posizione per tracciare la linea verso questo punto.'}
+            </Text>
+            <View style={styles.routeActions}>
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityLabel="Chiudi il percorso"
+                onPress={() => {
+                  setSelectedPoi(null);
+                  setRoute([]);
+                }}
+              >
+                <Text style={styles.routeClose}>Chiudi</Text>
+              </TouchableOpacity>
+              {isEditor && source === 'supabase' ? (
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  onPress={() => navigation.navigate('PoiEditor', { poiId: selectedPoi.id })}
+                >
+                  <Text style={styles.routeClose}>Modifica punto</Text>
+                </TouchableOpacity>
+              ) : null}
+            </View>
+          </View>
+        ) : null}
       </View>
     </View>
   );
@@ -225,22 +270,42 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
   },
-  webcamButton: {
+  topActions: {
     flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
     gap: 8,
     marginHorizontal: 12,
     marginTop: 8,
     marginBottom: 4,
+  },
+  webcamButton: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
     backgroundColor: '#c0392b',
     borderRadius: 12,
     minHeight: 48,
-    paddingHorizontal: 16,
+    paddingHorizontal: 14,
   },
   webcamLabel: {
     color: '#ffffff',
-    fontSize: 17,
+    fontSize: 16,
+    fontWeight: '700',
+  },
+  poiEditorButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: '#0066cc',
+    borderRadius: 12,
+    minHeight: 48,
+    paddingHorizontal: 14,
+  },
+  poiEditorLabel: {
+    color: '#ffffff',
+    fontSize: 15,
     fontWeight: '700',
   },
   mapArea: {
@@ -313,9 +378,19 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     marginBottom: 4,
   },
+  areaBadge: {
+    fontSize: 12,
+    color: '#2e7d32',
+    fontWeight: '600',
+    marginBottom: 4,
+  },
   routeText: {
     color: '#444',
     marginBottom: 8,
+  },
+  routeActions: {
+    flexDirection: 'row',
+    gap: 16,
   },
   routeClose: {
     color: '#0066cc',

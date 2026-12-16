@@ -1,6 +1,7 @@
 export type RootStackParamList = {
   Home: undefined;
   WebcamLive: undefined;
+  PoiEditor: { poiId?: string } | undefined;
 };
 
 export type MainTabParamList = {

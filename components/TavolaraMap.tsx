@@ -1,8 +1,9 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import MapView, { Marker, Polyline } from 'react-native-maps';
+import MapView, { Marker, Polygon, Polyline } from 'react-native-maps';
 import { CATEGORY_ICONS } from '../constants/categories';
 import { TavolaraMapProps } from '../types/map';
+import { geometryToOuterRings } from '../utils/geometry';
 import { INITIAL_REGION, ROUTE_STYLE } from '../utils/LocationFilter';
 
 export default function TavolaraMap({
@@ -21,6 +22,21 @@ export default function TavolaraMap({
         showsCompass
         toolbarEnabled={false}
       >
+        {pois.map((poi) => {
+          const rings = geometryToOuterRings(poi.area_geojson);
+          const color = poi.identities?.[0]?.color ?? '#0066cc';
+          return rings.map((ring, idx) => (
+            <Polygon
+              key={`${poi.id}-area-${idx}`}
+              coordinates={ring}
+              strokeColor={color}
+              fillColor={`${color}38`}
+              strokeWidth={2}
+              tappable
+              onPress={() => onSelectPoi(poi)}
+            />
+          ));
+        })}
         {pois.map((poi) => (
           <Marker
             key={poi.id}

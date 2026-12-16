@@ -8,6 +8,7 @@ import { useAuth } from '../contexts/AuthContext';
 import AuthScreen from '../screens/AuthScreen';
 import ExploreScreen from '../screens/ExploreScreen';
 import MapScreen from '../screens/MapScreen';
+import PoiEditorScreen from '../screens/PoiEditorScreen';
 import ProfileScreen from '../screens/ProfileScreen';
 import SceneScreen from '../screens/SceneScreen';
 import WeatherScreen from '../screens/WeatherScreen';
@@ -132,6 +133,11 @@ export default function Navigation() {
           name="WebcamLive"
           component={WebcamScreen}
           options={{ title: 'Webcam Live' }}
+        />
+        <Stack.Screen
+          name="PoiEditor"
+          component={PoiEditorScreen}
+          options={{ title: 'Gestisci POI' }}
         />
       </Stack.Navigator>
     </NavigationContainer>

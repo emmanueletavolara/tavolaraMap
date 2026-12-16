@@ -9,10 +9,13 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { NavigationProp, useNavigation } from '@react-navigation/native';
 import { CATEGORY_NAMES, isPoiCategory } from '../constants/categories';
 import { useAuth } from '../contexts/AuthContext';
+import { checkIsPoiEditor } from '../data/pois';
 import { supabase } from '../lib/supabase';
 import { DEFAULT_TRAVEL_PREFERENCES, TravelPreferences } from '../types/auth';
+import { RootStackParamList } from '../types/navigation';
 import { POI } from '../types/poi';
 
 function readVisitedPoi(row: unknown): POI | null {
@@ -38,8 +41,10 @@ function readVisitedPoi(row: unknown): POI | null {
 }
 
 export default function ProfileScreen() {
+  const navigation = useNavigation<NavigationProp<RootStackParamList>>();
   const { user, signOut } = useAuth();
   const [loading, setLoading] = useState(true);
+  const [isEditor, setIsEditor] = useState(false);
   const [visitedPois, setVisitedPois] = useState<POI[]>([]);
   const [preferences, setPreferences] = useState<TravelPreferences>(
     user?.travel_preferences ?? DEFAULT_TRAVEL_PREFERENCES
@@ -100,6 +105,9 @@ export default function ProfileScreen() {
     };
 
     void loadVisits();
+    void checkIsPoiEditor().then((allowed) => {
+      if (active) setIsEditor(allowed);
+    });
 
     return () => {
       active = false;
@@ -148,6 +156,22 @@ export default function ProfileScreen() {
         <Text style={styles.sectionTitle}>Profilo</Text>
         <Text style={styles.userName}>{user?.name}</Text>
         <Text style={styles.userInfo}>{user?.email}</Text>
+      </View>
+
+      <View style={styles.section}>
+        <Text style={styles.sectionTitle}>Punti di interesse e aree</Text>
+        <Text style={styles.userInfo}>
+          {isEditor
+            ? 'Il tuo account è abilitato a inserire punti, disegnare aree e collegare identità.'
+            : 'Apri l’editor per provare lo strumento; per salvare serve abilitare l’account come editor.'}
+        </Text>
+        <TouchableOpacity
+          style={styles.editorButton}
+          onPress={() => navigation.navigate('PoiEditor')}
+          accessibilityRole="button"
+        >
+          <Text style={styles.editorButtonText}>Apri Gestisci POI</Text>
+        </TouchableOpacity>
       </View>
 
       <View style={styles.section}>
@@ -276,5 +300,18 @@ const styles = StyleSheet.create({
     color: 'white',
     fontSize: 16,
     fontWeight: 'bold',
+  },
+  editorButton: {
+    marginTop: 12,
+    backgroundColor: '#0066cc',
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    borderRadius: 8,
+    alignItems: 'center',
+  },
+  editorButtonText: {
+    color: '#ffffff',
+    fontSize: 15,
+    fontWeight: '700',
   },
 });

@@ -17,21 +17,29 @@ select vault.create_secret(
   'Chiave anon letta da pg_cron'
 );
 
--- 3. Due giri al giorno: 07:00 e 19:00 UTC (08:00 e 20:00 a Roma d'inverno).
+-- 3. Due giri al giorno esattamente alle 08:00 e alle 20:00 ora di Roma tutto l'anno.
+--    Il job si sveglia alle 06, 07, 18, 19 UTC e invoca la funzione solo quando
+--    l'ora locale di Europe/Rome è 8 o 20 (gestisce sia ora solare sia ora legale).
 select cron.schedule(
   'occhio-unico-12h',
-  '0 7,19 * * *',
+  '0 6,7,18,19 * * *',
   $$
-  select net.http_post(
-    url := 'https://SOSTITUISCI_PROJECT_REF.supabase.co/functions/v1/occhio-unico',
-    headers := jsonb_build_object(
-      'Content-Type', 'application/json',
-      'Authorization', 'Bearer ' || (select decrypted_secret from vault.decrypted_secrets where name = 'occhio_anon_key'),
-      'apikey', (select decrypted_secret from vault.decrypted_secrets where name = 'occhio_anon_key'),
-      'x-occhio-secret', (select decrypted_secret from vault.decrypted_secrets where name = 'occhio_cron_secret')
-    ),
-    body := '{"mode":"run"}'::jsonb
-  );
+  do $job$
+  begin
+    if extract(hour from now() at time zone 'Europe/Rome') in (8, 20) then
+      perform net.http_post(
+        url := 'https://SOSTITUISCI_PROJECT_REF.supabase.co/functions/v1/occhio-unico',
+        headers := jsonb_build_object(
+          'Content-Type', 'application/json',
+          'Authorization', 'Bearer ' || (select decrypted_secret from vault.decrypted_secrets where name = 'occhio_anon_key'),
+          'apikey', (select decrypted_secret from vault.decrypted_secrets where name = 'occhio_anon_key'),
+          'x-occhio-secret', (select decrypted_secret from vault.decrypted_secrets where name = 'occhio_cron_secret')
+        ),
+        body := '{"mode":"run"}'::jsonb
+      );
+    end if;
+  end;
+  $job$;
   $$
 );
 

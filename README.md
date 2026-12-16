@@ -28,6 +28,14 @@ Una build Android autonoma, fuori da Expo Go, richiede una chiave Google Maps. I
 
 Sul web, MapLibre e lo stile [OpenFreeMap Liberty](https://tiles.openfreemap.org/styles/liberty), senza chiave. Il pulsante Catasto, solo sul web, disegna le particelle di Tavolara lette da Supabase. L’attribuzione di OpenFreeMap e OpenStreetMap resta in mappa.
 
+## Gestione punti di interesse, aree e identità
+
+Dal pulsante **Gestisci POI** (in Mappa o nel Profilo) l’amministratore può inserire, modificare ed eliminare i punti di interesse direttamente nell’app:
+
+- **Punto e area**: posiziona il punto sulla mappa (o da coordinate GPS) e disegna il perimetro poligonale dell’area specifica; sul web i vertici sono trascinabili ed è possibile sovrapporre il Catasto come riferimento. La superficie in m² e la geometria PostGIS vengono calcolate automaticamente sul server.
+- **Identità multiple**: ogni punto può essere collegato a una o più identità specifiche (es. Luogo, Servizio, Attività, Approdo/Ormeggio, Ristorazione, Negozio/Noleggio) tramite relazione molti-a-molti, ed è possibile creare nuove identità dal catalogo nell’editor.
+- **Permessi**: la lettura dei punti è pubblica; inserimento, modifica ed eliminazione sono riservati agli account presenti in `public.poi_editors`. Per abilitare il proprio account si esegue `supabase/manual/enable_poi_editor.sql` nel SQL editor di Supabase.
+
 ## Webcam Live
 
 Sulla schermata iniziale c’è il pulsante Webcam Live. L’immagine di Cala Tramontana arriva direttamente da `https://stazioni.meteoproject.it/webcam/tavolara/tavolara.jpg`, nel telefono e nel browser, con un parametro che cambia ogni minuto. Non passa dal nostro server e non viene salvata. Sotto, il credito AMP Tavolara / MeteoProject e il link alla pagina ufficiale.
@@ -59,6 +67,7 @@ Le migrazioni, in ordine, stanno in `supabase/migrations/`:
 3. `20261216130000_occhio_unico_server.sql` — indici, `pg_cron` / `pg_net`, e le funzioni `get_occhio_state` e `get_occhio_history`.
 4. `20261216140000_cadastral.sql` — schema del catasto, senza dati.
 5. `20261216150000_eye_sources.sql` — anagrafica delle sorgenti. Le URL servono alla funzione, non all’app.
+6. `20261216160000_poi_areas_and_identities.sql` — aree poligonali dei POI (GeoJSON + PostGIS), catalogo identità con relazione molti-a-molti (`identities`, `poi_identities`) e tabella permessi `poi_editors`.
 
 Profilo: `user_profiles.travel_preferences` è `{"pets","family","accessibility"}`, tutti booleani. La riga nasce da un trigger all’iscrizione. Il nome non entra nelle policy.
 
@@ -78,7 +87,7 @@ Il segreto della funzione e i job non stanno nel repository. Dopo il deploy dell
 
 1. `occhio_cron_secret` in Vault: una stringa lunga, la stessa che pg_cron manda nell’header `x-occhio-secret`.
 2. `occhio_anon_key` in Vault: la chiave publishable, non la `service_role`.
-3. Il job `occhio-unico-12h` alle 07:00 e alle 19:00 UTC chiama la funzione con `{"mode":"run"}`.
+3. Il job `occhio-unico-12h` controlla l’ora di `Europe/Rome` e chiama la funzione alle 08:00 e alle 20:00 locali tutto l’anno (sia con ora solare sia con ora legale) con `{"mode":"run"}`.
 4. Il job `occhio-unico-pulizia` alle 03:17 UTC cancella le osservazioni più vecchie di 30 giorni.
 
 La funzione esige il JWT del progetto (`verify_jwt` in `supabase/config.toml`) e, in più, il confronto del segreto con Vault.
