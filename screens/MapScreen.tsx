@@ -1,10 +1,12 @@
 import React, { useEffect, useState } from 'react';
-import { Alert, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Alert, Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import * as Location from 'expo-location';
 import CategoryFilters from '../components/CategoryFilters';
 import SampleDataNotice from '../components/SampleDataNotice';
 import TavolaraMap from '../components/TavolaraMap';
+import { CadastralCollection, loadCadastralParcels } from '../data/cadastral';
 import { loadPois, PoiSource } from '../data/pois';
+import { isSupabaseConfigured } from '../config/env';
 import { MapCoordinate, MapPoi } from '../types/map';
 import { POI, POICategory } from '../types/poi';
 import { POI_CATEGORIES } from '../constants/categories';
@@ -22,6 +24,9 @@ export default function MapScreen() {
   const [selectedPoi, setSelectedPoi] = useState<MapPoi | null>(null);
   const [route, setRoute] = useState<MapCoordinate[]>([]);
   const [mapHeight, setMapHeight] = useState(0);
+  const [showCadastral, setShowCadastral] = useState(false);
+  const [cadastral, setCadastral] = useState<CadastralCollection | null>(null);
+  const [cadastralError, setCadastralError] = useState('');
 
   useEffect(() => {
     let active = true;
@@ -118,11 +123,28 @@ export default function MapScreen() {
     ]);
   };
 
+  const toggleCadastral = () => {
+    const next = !showCadastral;
+    setShowCadastral(next);
+    if (!next || cadastral || Platform.OS !== 'web') return;
+    void loadCadastralParcels()
+      .then((collection) => {
+        setCadastral(collection);
+        setCadastralError(collection.features.length === 0 ? 'Nessuna particella disponibile.' : '');
+      })
+      .catch(() => {
+        setCadastralError('Catasto non disponibile.');
+        setShowCadastral(false);
+      });
+  };
+
   const visiblePois = pois.filter((poi) => selectedCategories.has(poi.category));
 
   return (
     <View style={styles.container}>
-      <SampleDataNotice visible={source === 'sample'} />
+      <SampleDataNotice
+        mode={source === 'supabase' ? 'hidden' : isSupabaseConfigured ? 'empty' : 'offline'}
+      />
       <View
         style={styles.mapArea}
         onLayout={(event) => {
@@ -137,12 +159,27 @@ export default function MapScreen() {
         route={route}
         onSelectPoi={selectPoi}
         viewportHeight={mapHeight}
+        cadastral={cadastral}
+        showCadastral={showCadastral}
       />
 
       <View style={styles.filters} pointerEvents="box-none">
         <View style={styles.filterCard} pointerEvents="auto">
           <CategoryFilters selected={selectedCategories} onToggle={toggleCategory} />
+          {Platform.OS === 'web' ? (
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityState={{ selected: showCadastral }}
+              style={[styles.cadastralButton, showCadastral ? styles.cadastralButtonOn : null]}
+              onPress={toggleCadastral}
+            >
+              <Text style={[styles.cadastralText, showCadastral ? styles.cadastralTextOn : null]}>
+                Catasto
+              </Text>
+            </TouchableOpacity>
+          ) : null}
         </View>
+        {cadastralError ? <Text style={styles.cadastralError}>{cadastralError}</Text> : null}
       </View>
 
       {selectedPoi ? (
@@ -185,6 +222,31 @@ const styles = StyleSheet.create({
     left: 12,
     right: 72,
     zIndex: 2,
+  },
+  cadastralButton: {
+    marginLeft: 8,
+    paddingHorizontal: 12,
+    minHeight: 44,
+    borderRadius: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#f0f0f0',
+  },
+  cadastralButtonOn: {
+    backgroundColor: '#6b4f1d',
+  },
+  cadastralText: {
+    color: '#333',
+    fontWeight: '700',
+  },
+  cadastralTextOn: {
+    color: '#ffffff',
+  },
+  cadastralError: {
+    marginTop: 8,
+    backgroundColor: '#fff8e8',
+    padding: 8,
+    borderRadius: 8,
   },
   filterCard: {
     alignSelf: 'flex-start',

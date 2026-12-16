@@ -34,6 +34,8 @@ function markerButton(label: string, glyph: string): HTMLButtonElement {
   return button;
 }
 
+const EMPTY_CADASTRAL = { type: 'FeatureCollection' as const, features: [] };
+
 export default function TavolaraMap({
   pois,
   userLocation,
@@ -41,6 +43,8 @@ export default function TavolaraMap({
   route,
   onSelectPoi,
   viewportHeight = 0,
+  cadastral = null,
+  showCadastral = false,
 }: TavolaraMapProps) {
   const containerRef = useRef<HTMLElement | null>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
@@ -163,6 +167,51 @@ export default function TavolaraMap({
   useEffect(() => {
     mapRef.current?.resize();
   }, [viewportHeight]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+
+    const apply = () => {
+      if (!map.getStyle()) return;
+      const data = (showCadastral && cadastral ? cadastral : EMPTY_CADASTRAL) as GeoJSON.FeatureCollection;
+      const existing = map.getSource('cadastral');
+      if (existing instanceof GeoJSONSource) {
+        existing.setData(data);
+        return;
+      }
+      map.addSource('cadastral', { type: 'geojson', data });
+      map.addLayer({
+        id: 'cadastral-fill',
+        type: 'fill',
+        source: 'cadastral',
+        paint: {
+          'fill-color': [
+            'match',
+            ['get', 'parcel_kind'],
+            'acqua',
+            '#7eb6d6',
+            'strada',
+            '#c4b8a8',
+            '#e2c48a',
+          ],
+          'fill-opacity': 0.35,
+        },
+      });
+      map.addLayer({
+        id: 'cadastral-line',
+        type: 'line',
+        source: 'cadastral',
+        paint: { 'line-color': '#6b4f1d', 'line-width': 1 },
+      });
+    };
+
+    if (map.isStyleLoaded()) apply();
+    else map.once('load', apply);
+    return () => {
+      map.off('load', apply);
+    };
+  }, [cadastral, showCadastral]);
 
   return (
     <View

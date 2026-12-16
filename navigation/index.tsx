@@ -8,6 +8,8 @@ import AuthScreen from '../screens/AuthScreen';
 import ExploreScreen from '../screens/ExploreScreen';
 import MapScreen from '../screens/MapScreen';
 import ProfileScreen from '../screens/ProfileScreen';
+import SceneScreen from '../screens/SceneScreen';
+import WeatherScreen from '../screens/WeatherScreen';
 import { MainTabParamList } from '../types/navigation';
 
 const BottomTab = createBottomTabNavigator<MainTabParamList>();
@@ -69,6 +71,28 @@ export default function Navigation() {
             tabBarLabel: 'Esplora',
             tabBarIcon: ({ color, size }) => (
               <MaterialIcons name="explore" color={color} size={size} />
+            ),
+          }}
+        />
+        <BottomTab.Screen
+          name="Weather"
+          component={WeatherScreen}
+          options={{
+            title: 'Meteo',
+            tabBarLabel: 'Meteo',
+            tabBarIcon: ({ color, size }) => (
+              <MaterialIcons name="cloud" color={color} size={size} />
+            ),
+          }}
+        />
+        <BottomTab.Screen
+          name="Scene"
+          component={SceneScreen}
+          options={{
+            title: 'Tavolara 3D',
+            tabBarLabel: '3D',
+            tabBarIcon: ({ color, size }) => (
+              <MaterialIcons name="terrain" color={color} size={size} />
             ),
           }}
         />

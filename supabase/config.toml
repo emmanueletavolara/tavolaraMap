@@ -1,0 +1,7 @@
+# Configurazione minima per la CLI Supabase. Il riferimento del progetto
+# non sta qui: in CI arriva dal segreto SUPABASE_PROJECT_REF.
+
+project_id = "tavolaramap"
+
+[functions.occhio-unico]
+verify_jwt = true

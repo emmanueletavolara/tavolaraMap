@@ -10,6 +10,7 @@ import {
 import CategoryFilters from '../components/CategoryFilters';
 import SampleDataNotice from '../components/SampleDataNotice';
 import { CATEGORY_ICONS, CATEGORY_NAMES, POI_CATEGORIES } from '../constants/categories';
+import { isSupabaseConfigured } from '../config/env';
 import { loadPois, PoiSource } from '../data/pois';
 import { POI, POICategory } from '../types/poi';
 
@@ -52,7 +53,9 @@ export default function ExploreScreen() {
       <View style={styles.categoryFilter}>
         <CategoryFilters selected={selectedCategories} onToggle={toggleCategory} />
       </View>
-      <SampleDataNotice visible={source === 'sample'} />
+      <SampleDataNotice
+        mode={source === 'supabase' ? 'hidden' : isSupabaseConfigured ? 'empty' : 'offline'}
+      />
       {loading && pois.length === 0 ? (
         <View style={styles.centered}>
           <ActivityIndicator size="large" color="#0066cc" accessibilityLabel="Caricamento" />

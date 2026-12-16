@@ -1,3 +1,4 @@
+import { CadastralCollection } from '../data/cadastral';
 import { POICategory } from './poi';
 
 export type MapCoordinate = {
@@ -22,4 +23,6 @@ export type TavolaraMapProps = {
   onSelectPoi: (poi: MapPoi) => void;
   /** Altezza in pixel del riquadro. Sul web serve un valore esplicito; sul nativo non è usata. */
   viewportHeight?: number;
+  cadastral?: CadastralCollection | null;
+  showCadastral?: boolean;
 };

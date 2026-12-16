@@ -36,3 +36,7 @@ yarn-error.*
 
 # typescript
 *.tsbuildinfo
+
+# Python di riferimento
+occhio/**/__pycache__/
+*.pyc

@@ -1,62 +1,102 @@
 # tavolaraMap
 
-Mappa interattiva dell’isola di Tavolara, in Gallura. È un’app Expo unica per web, Android e iOS: schede Mappa, Esplora e Profilo.
+Mappa, meteo e vista 3D dell’isola di Tavolara, in Gallura. Un solo progetto Expo per web, Android e iOS. Il repository è la fonte del codice, dello schema Supabase e della funzione meteo.
 
-Senza un progetto Supabase l’app parte lo stesso. Mostra un piccolo elenco di punti reali (spiaggia dello Spalmatore di Terra, porto di Porto San Paolo, Punta Timone, Monte Cannone, Cala di Levante, Ristorante da Tonino) e tiene spenta la registrazione, con un messaggio che spiega come attivarla.
+Senza variabili d’ambiente l’app parte lo stesso: la mappa mostra sei punti di esempio e il meteo resta spento, con un messaggio. Con Supabase configurato legge l’Occhio Unico dal vivo.
 
 ## Requisiti
 
 - Node.js 20 o successivo
 - npm
-- Per il telefono: l’app Expo Go, sullo stesso Wi-Fi del computer
+- Per il telefono: Expo Go, sulla stessa rete del computer
 
-## Installazione
+## Installazione e avvio
 
 ```bash
 npm install
-```
-
-## Avvio sul web
-
-```bash
+cp .env.example .env
 npx expo start --web
 ```
 
-Si apre il browser. La mappa usa [MapLibre GL](https://maplibre.org/) e lo stile gratuito [OpenFreeMap Liberty](https://tiles.openfreemap.org/styles/liberty): non serve una chiave. L’attribuzione di OpenFreeMap, OpenMapTiles e OpenStreetMap resta visibile sulla mappa.
+`.env.example` contiene l’URL del progetto e la chiave publishable. Sono valori pubblici: l’app li legge solo dall’ambiente, non li tiene scritti nel codice. Non mettere mai la chiave `service_role` in `.env`.
 
-## Avvio sul telefono
+Sul telefono: `npx expo start` e il QR di Expo Go. La mappa nativa usa `react-native-maps` (Apple Maps su iOS, Google Maps dentro Expo Go). La vista 3D è sul web; sul telefono la scheda 3D rimanda al meteo.
+
+Una build Android autonoma, fuori da Expo Go, richiede una chiave Google Maps. Il web non la usa.
+
+## Mappa
+
+Sul web, MapLibre e lo stile [OpenFreeMap Liberty](https://tiles.openfreemap.org/styles/liberty), senza chiave. Il pulsante Catasto, solo sul web, disegna le particelle di Tavolara lette da Supabase. L’attribuzione di OpenFreeMap e OpenStreetMap resta in mappa.
+
+## Meteo, Occhio Unico
+
+La scheda Meteo chiama le funzioni pubbliche `get_occhio_state` e `get_occhio_history` con la chiave publishable. Mostra la sintesi in italiano, il vento in nodi, il mare, la visibilità, le allerte e un grafico dello storico.
+
+I fotogrammi delle webcam non vengono salvati né mostrati. SkylineWebcams si apre solo sulla pagina ufficiale. Le altre sorgenti restano dei rispettivi gestori (AMP Tavolara / MeteoProject, WhatsUpCams, Vedetta, Panoramicams / Windy). Il vento e la pressione di riferimento arrivano dal METAR LIEO di NOAA.
+
+La raccolta gira nella Edge Function `supabase/functions/occhio-unico` (file `index.ts`, `lib.ts`, `templates.ts`). Il prototipo Python in `occhio/` è solo un riferimento e non entra nel deploy.
+
+## Vista 3D
+
+Sul web la scheda 3D usa il motore in `viewer/scene.ts` (WebGL1, senza librerie). Il terreno è la griglia a 8 bit in `public/terrain/`, ricavata dalle heightmap in `assets/terrain/` (PNG a 16 bit, decimetri sul mare, riga 0 a nord). `assets/terrain/terrain.glb` è lo stesso terreno in glTF, con origine 40,905 N 9,705 E. I colori del cielo, del mare e del vento seguono lo stato meteo dal vivo.
+
+## Catasto
+
+`supabase/migrations/20261216140000_cadastral.sql` crea solo le tabelle `cadastral_parcels` e `cadastral_sheets`, con PostGIS e lettura pubblica. I poligoni non sono nel file: sono già caricati nel progetto.
+
+Provengono dalla cartografia catastale INSPIRE dell’Agenzia delle Entrate, licenza CC-BY 4.0, scaricata per comune e convertita da RDN2008 geografiche (EPSG:6706) a WGS84 (EPSG:4326). Non ci sono dati sugli intestatari.
+
+## Schema Supabase
+
+Le migrazioni, in ordine, stanno in `supabase/migrations/`:
+
+1. `20251216120000_initial_schema.sql` — punti di interesse, profili, interazioni, con RLS.
+2. `20261216120000_occhio_unico.sql` — sorgenti, osservazioni e storico meteo. Solo numeri e URL, nessuna immagine.
+3. `20261216130000_occhio_unico_server.sql` — indici, `pg_cron` / `pg_net`, e le funzioni `get_occhio_state` e `get_occhio_history`.
+4. `20261216140000_cadastral.sql` — schema del catasto, senza dati.
+5. `20261216150000_eye_sources.sql` — anagrafica delle sorgenti. Le URL servono alla funzione, non all’app.
+
+Profilo: `user_profiles.travel_preferences` è `{"pets","family","accessibility"}`, tutti booleani. La riga nasce da un trigger all’iscrizione. Il nome non entra nelle policy.
+
+Queste migrazioni sono già applicate al progetto `kycyuqxetzsxmryusokd`. Il primo `supabase db push` da zero, su un database dove lo schema c’è già ma la cronologia delle migrazioni no, va preparato così, una versione alla volta:
 
 ```bash
-npx expo start
+supabase migration repair --status applied 20251216120000
+supabase migration repair --status applied 20261216120000
+supabase migration repair --status applied 20261216130000
+supabase migration repair --status applied 20261216140000
+supabase migration repair --status applied 20261216150000
 ```
 
-Inquadra il QR code con Expo Go (Android) o con la fotocamera (iOS). Sul telefono la mappa è quella di sistema tramite `react-native-maps`: Apple Maps su iOS, Google Maps dentro Expo Go su Android. Non va inserita una chiave per provare l’app con Expo Go.
+## Segreti, Vault e cron
 
-Una build Android autonoma, fuori da Expo Go, richiede una chiave Google Maps nel progetto nativo. Il web non la usa.
+Il segreto della funzione e i job non stanno nel repository. Dopo il deploy della funzione, nel SQL editor si esegue `supabase/manual/occhio_cron.sql` sostituendo i segnaposto:
 
-## Supabase
+1. `occhio_cron_secret` in Vault: una stringa lunga, la stessa che pg_cron manda nell’header `x-occhio-secret`.
+2. `occhio_anon_key` in Vault: la chiave publishable, non la `service_role`.
+3. Il job `occhio-unico-12h` alle 07:00 e alle 19:00 UTC chiama la funzione con `{"mode":"run"}`.
+4. Il job `occhio-unico-pulizia` alle 03:17 UTC cancella le osservazioni più vecchie di 30 giorni.
 
-1. Copia `.env.example` in `.env`.
-2. Imposta `EXPO_PUBLIC_SUPABASE_URL` e `EXPO_PUBLIC_SUPABASE_ANON_KEY` con i valori pubblici del progetto. Non usare la chiave `service_role`.
-3. Nel SQL editor di Supabase esegui `supabase/migrations/20251216120000_initial_schema.sql`.
+La funzione esige il JWT del progetto (`verify_jwt` in `supabase/config.toml`) e, in più, il confronto del segreto con Vault.
 
-Lo script crea `pois`, `user_profiles` e `user_interactions`, con RLS:
+## GitHub Actions
 
-- `pois` è leggibile da tutti e non è modificabile dal client.
-- `user_profiles` è leggibile e aggiornabile solo dal proprietario. La riga nasce da un trigger all’iscrizione, che copia il nome inserito nel modulo. Il nome non entra nelle policy.
-- `user_interactions` è visibile e modificabile solo dal proprietario. Il profilo legge le righe con `type = 'visit'`.
+Sulle pull request, `.github/workflows/ci.yml` esegue `npm ci`, `npx tsc --noEmit` e `npx expo export --platform web`.
 
-Le preferenze di viaggio stanno in `user_profiles.travel_preferences`, un oggetto JSON:
+Sul push a `main`, `.github/workflows/supabase.yml` applica le migrazioni e pubblica la funzione. Se manca anche uno solo tra `SUPABASE_ACCESS_TOKEN`, `SUPABASE_DB_PASSWORD` e `SUPABASE_PROJECT_REF`, il job termina senza errore e scrive che il deploy è stato saltato.
 
-```json
-{"pets": false, "family": false, "accessibility": false}
-```
+Per aggiungerli: nel repository GitHub, Settings, Secrets and variables, Actions, New repository secret. Il riferimento del progetto è `kycyuqxetzsxmryusokd`. Il token e la password del database si creano dalla dashboard di Supabase e non vanno nel codice.
 
-`.env` è nel `.gitignore`. Non committarlo.
+## Vercel
 
-Se l’URL o la chiave mancano, o sono ancora i segnaposto del file di esempio, l’app non crea il client Supabase: niente errore all’avvio, dati di esempio in mappa e in Esplora, scheda Profilo con il messaggio di configurazione.
+`vercel.json` lancia `npx expo export --platform web` e pubblica la cartella `dist`. Le richieste che non sono file statici tornano a `index.html`.
 
-La sessione, quando Supabase è configurato, viene salvata con AsyncStorage sul telefono e nel browser.
+Nel progetto Vercel vanno impostate, per Production e Preview:
+
+- `EXPO_PUBLIC_SUPABASE_URL` = `https://kycyuqxetzsxmryusokd.supabase.co`
+- `EXPO_PUBLIC_SUPABASE_ANON_KEY` = la chiave publishable indicata in `.env.example`
+
+Senza queste due variabili il sito si costruisce lo stesso, ma meteo, catasto e accesso restano spenti.
 
 ## Controlli
 

@@ -1,0 +1,30 @@
+name: Controlli
+
+on:
+  pull_request:
+
+jobs:
+  web:
+    name: Typecheck ed export web
+    runs-on: ubuntu-latest
+    steps:
+      - name: Codice
+        uses: actions/checkout@v4
+
+      - name: Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Dipendenze
+        run: npm ci
+
+      - name: TypeScript
+        run: npx tsc --noEmit
+
+      - name: Export web
+        run: npx expo export --platform web
+        env:
+          CI: true
+          EXPO_NO_TELEMETRY: "1"

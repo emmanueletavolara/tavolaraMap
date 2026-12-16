@@ -2,19 +2,23 @@ import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 type Props = {
-  visible: boolean;
+  mode: 'hidden' | 'offline' | 'empty';
 };
 
-export default function SampleDataNotice({ visible }: Props) {
-  if (!visible) {
+const TEXT = {
+  hidden: '',
+  offline: 'Dati di esempio di Tavolara. Configura Supabase per caricare i punti dal database.',
+  empty: 'Nel database non ci sono ancora punti: mostro l’elenco di esempio di Tavolara.',
+};
+
+export default function SampleDataNotice({ mode }: Props) {
+  if (mode === 'hidden') {
     return null;
   }
 
   return (
     <View style={styles.banner} accessibilityRole="text">
-      <Text style={styles.text}>
-        Dati di esempio di Tavolara. Configura Supabase per caricare i punti dal database.
-      </Text>
+      <Text style={styles.text}>{TEXT[mode]}</Text>
     </View>
   );
 }
