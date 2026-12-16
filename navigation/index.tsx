@@ -1,8 +1,8 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { ActivityIndicator, View } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
-import { DefaultTheme, NavigationContainer } from '@react-navigation/native';
+import { DefaultTheme, NavigationContainer, useNavigation } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { useAuth } from '../contexts/AuthContext';
 import AuthScreen from '../screens/AuthScreen';
@@ -27,7 +27,16 @@ const theme = {
 };
 
 function AccountScreen() {
+  const navigation = useNavigation();
   const { user, configured } = useAuth();
+
+  useEffect(() => {
+    const label = user ? 'Profilo' : configured ? 'Accedi' : 'Profilo';
+    navigation.setOptions({
+      title: label,
+      tabBarLabel: label,
+    });
+  }, [navigation, user, configured]);
 
   if (!configured || !user) {
     return <AuthScreen />;
@@ -50,67 +59,67 @@ function HomeTabs() {
   const profileLabel = user ? 'Profilo' : configured ? 'Accedi' : 'Profilo';
 
   return (
-      <BottomTab.Navigator
-        initialRouteName="Map"
-        screenOptions={{
-          headerShown: true,
-          tabBarActiveTintColor: '#0066cc',
+    <BottomTab.Navigator
+      initialRouteName="Map"
+      screenOptions={{
+        headerShown: true,
+        tabBarActiveTintColor: '#0066cc',
+      }}
+    >
+      <BottomTab.Screen
+        name="Map"
+        component={MapScreen}
+        options={{
+          title: 'Mappa',
+          tabBarLabel: 'Mappa',
+          tabBarIcon: ({ color, size }) => <MaterialIcons name="map" color={color} size={size} />,
         }}
-      >
-        <BottomTab.Screen
-          name="Map"
-          component={MapScreen}
-          options={{
-            title: 'Mappa',
-            tabBarLabel: 'Mappa',
-            tabBarIcon: ({ color, size }) => <MaterialIcons name="map" color={color} size={size} />,
-          }}
-        />
-        <BottomTab.Screen
-          name="Explore"
-          component={ExploreScreen}
-          options={{
-            title: 'Esplora',
-            tabBarLabel: 'Esplora',
-            tabBarIcon: ({ color, size }) => (
-              <MaterialIcons name="explore" color={color} size={size} />
-            ),
-          }}
-        />
-        <BottomTab.Screen
-          name="Weather"
-          component={WeatherScreen}
-          options={{
-            title: 'Meteo',
-            tabBarLabel: 'Meteo',
-            tabBarIcon: ({ color, size }) => (
-              <MaterialIcons name="cloud" color={color} size={size} />
-            ),
-          }}
-        />
-        <BottomTab.Screen
-          name="Scene"
-          component={SceneScreen}
-          options={{
-            title: 'Tavolara 3D',
-            tabBarLabel: '3D',
-            tabBarIcon: ({ color, size }) => (
-              <MaterialIcons name="terrain" color={color} size={size} />
-            ),
-          }}
-        />
-        <BottomTab.Screen
-          name="Profile"
-          component={AccountScreen}
-          options={{
-            title: profileLabel,
-            tabBarLabel: profileLabel,
-            tabBarIcon: ({ color, size }) => (
-              <MaterialIcons name={user ? 'person' : 'login'} color={color} size={size} />
-            ),
-          }}
-        />
-      </BottomTab.Navigator>
+      />
+      <BottomTab.Screen
+        name="Explore"
+        component={ExploreScreen}
+        options={{
+          title: 'Esplora',
+          tabBarLabel: 'Esplora',
+          tabBarIcon: ({ color, size }) => (
+            <MaterialIcons name="explore" color={color} size={size} />
+          ),
+        }}
+      />
+      <BottomTab.Screen
+        name="Weather"
+        component={WeatherScreen}
+        options={{
+          title: 'Meteo',
+          tabBarLabel: 'Meteo',
+          tabBarIcon: ({ color, size }) => (
+            <MaterialIcons name="cloud" color={color} size={size} />
+          ),
+        }}
+      />
+      <BottomTab.Screen
+        name="Scene"
+        component={SceneScreen}
+        options={{
+          title: 'Tavolara 3D',
+          tabBarLabel: '3D',
+          tabBarIcon: ({ color, size }) => (
+            <MaterialIcons name="terrain" color={color} size={size} />
+          ),
+        }}
+      />
+      <BottomTab.Screen
+        name="Profile"
+        component={AccountScreen}
+        options={{
+          title: profileLabel,
+          tabBarLabel: profileLabel,
+          tabBarIcon: ({ color, size }) => (
+            <MaterialIcons name={user ? 'person' : 'login'} color={color} size={size} />
+          ),
+        }}
+      />
+    </BottomTab.Navigator>
   );
 }
 
