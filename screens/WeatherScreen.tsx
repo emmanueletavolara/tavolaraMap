@@ -7,6 +7,7 @@ import {
   Text,
   View,
 } from 'react-native';
+import AstronomySection from '../components/AstronomySection';
 import Credits from '../components/Credits';
 import HistoryChart from '../components/HistoryChart';
 import { isSupabaseConfigured } from '../config/env';
@@ -78,6 +79,7 @@ export default function WeatherScreen() {
         <Text style={styles.message}>
           Configura Supabase per leggere l’Occhio Unico: sintesi, vento, mare, visibilità e allerte.
         </Text>
+        <AstronomySection />
         <Credits />
       </ScrollView>
     );
@@ -147,6 +149,7 @@ export default function WeatherScreen() {
             )}
           </View>
           <HistoryChart points={history} />
+          <AstronomySection cloudCover={state.cloud_cover} />
           <View style={styles.section}>
             <Text style={styles.sectionTitle}>Sorgenti</Text>
             <Text style={styles.message}>

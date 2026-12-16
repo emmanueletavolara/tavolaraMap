@@ -7,8 +7,9 @@ export default function SceneScreen() {
     <ScrollView contentContainerStyle={styles.content}>
       <Text style={styles.title}>Tavolara in 3D</Text>
       <Text style={styles.text}>
-        La vista tridimensionale, con terreno Copernicus e meteo dal vivo, è nella versione web.
-        Sul telefono il meteo è nella scheda Meteo.
+        La vista tridimensionale, con terreno Copernicus, meteo dal vivo e cielo astronomico
+        (stelle, Luna, pianeti, stelle cadenti ed eclissi), è disponibile nella versione web.
+        Sul telefono trovi meteo e astronomia completa nella scheda Meteo.
       </Text>
       <Credits />
     </ScrollView>

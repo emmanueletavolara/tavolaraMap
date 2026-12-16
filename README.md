@@ -48,9 +48,9 @@ I fotogrammi delle webcam non vengono salvati né mostrati. SkylineWebcams si ap
 
 La raccolta gira nella Edge Function `supabase/functions/occhio-unico` (file `index.ts`, `lib.ts`, `templates.ts`). Il prototipo Python in `occhio/` è solo un riferimento e non entra nel deploy.
 
-## Vista 3D
+## Vista 3D e Astronomia
 
-Sul web la scheda 3D usa il motore in `viewer/scene.ts` (WebGL1, senza librerie). Il terreno è la griglia a 8 bit in `public/terrain/`, ricavata dalle heightmap in `assets/terrain/` (PNG a 16 bit, decimetri sul mare, riga 0 a nord). `assets/terrain/terrain.glb` è lo stesso terreno in glTF, con origine 40,905 N 9,705 E. I colori del cielo, del mare e del vento seguono lo stato meteo dal vivo.
+Sul web la scheda 3D usa il motore in `viewer/scene.ts` (WebGL1, senza librerie). Il terreno è la griglia a 8 bit in `public/terrain/`, ricavata dalle heightmap in `assets/terrain/` (PNG a 16 bit, decimetri sul mare, riga 0 a nord). `assets/terrain/terrain.glb` è lo stesso terreno in glTF, con origine 40,905 N 9,705 E. I colori del cielo, del mare e del vento seguono lo stato meteo dal vivo, integrati dal motore astronomico `utils/astronomy.ts` (volta stellata, Via Lattea, Luna con fase reale, pianeti principali, sciami di stelle cadenti, eclissi e selettore rapido Adesso / Tramonto / Notte). La scheda Meteo mostra inoltre il pannello Astronomia sopra Tavolara anche su telefono.
 
 ## Catasto
 
