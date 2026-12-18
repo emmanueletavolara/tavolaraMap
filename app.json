@@ -25,9 +25,9 @@
       "favicon": "./assets/favicon.png",
       "bundler": "metro",
       "lang": "it",
-      "name": "TavolaraMap V2",
-      "shortName": "Tavolara V2",
-      "description": "Mappa interattiva di Tavolara con gestione POI, aree, catasto, meteo, astronomia e vista 3D.",
+      "name": "TavolaraMap",
+      "shortName": "TavolaraMap",
+      "description": "Mappa interattiva, meteo, astronomia, catasto e vista 3D dell'isola di Tavolara.",
       "themeColor": "#0B2545",
       "backgroundColor": "#0B2545"
     },

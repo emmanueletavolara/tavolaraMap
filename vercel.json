@@ -1,11 +1,11 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": null,
-  "buildCommand": "npx expo export --platform web",
+  "buildCommand": "npx expo export --platform web && node scripts/apply-channel-dist.js",
   "outputDirectory": "dist",
   "rewrites": [
     {
-      "source": "/((?!_expo/|terrain/|assets/|icons/|manifest\\.json|favicon\\.ico).*)",
+      "source": "/((?!_expo/|terrain/|assets/|icons/|manifest.*\\.json|favicon.*\\.ico).*)",
       "destination": "/index.html"
     }
   ]

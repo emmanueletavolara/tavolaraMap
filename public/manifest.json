@@ -1,7 +1,7 @@
 {
-  "name": "TavolaraMap V2 — Gestione POI",
-  "short_name": "Tavolara V2",
-  "description": "Mappa interattiva di Tavolara con inserimento e modifica POI, aree, catasto, meteo, astronomia e vista 3D.",
+  "name": "TavolaraMap",
+  "short_name": "TavolaraMap",
+  "description": "Mappa interattiva, meteo, astronomia, catasto e vista 3D dell'isola di Tavolara.",
   "lang": "it",
   "start_url": "/",
   "scope": "/",
@@ -11,19 +11,19 @@
   "theme_color": "#0B2545",
   "icons": [
     {
-      "src": "/icons/icon-192.png",
+      "src": "/icons/v1-192.png",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/icons/icon-512.png",
+      "src": "/icons/v1-512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/icons/icon-maskable-512.png",
+      "src": "/icons/v1-maskable-512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"

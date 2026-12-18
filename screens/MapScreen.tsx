@@ -7,7 +7,7 @@ import CategoryFilters from '../components/CategoryFilters';
 import IdentityBadges from '../components/IdentityBadges';
 import SampleDataNotice from '../components/SampleDataNotice';
 import TavolaraMap from '../components/TavolaraMap';
-import { isSupabaseConfigured } from '../config/env';
+import { isSupabaseConfigured, isV2Channel } from '../config/env';
 import { POI_CATEGORIES } from '../constants/categories';
 import { useAuth } from '../contexts/AuthContext';
 import { CadastralCollection, loadCadastralParcels } from '../data/cadastral';
@@ -183,15 +183,19 @@ export default function MapScreen() {
           <MaterialIcons name="videocam" color="#ffffff" size={22} />
           <Text style={styles.webcamLabel}>Webcam Live</Text>
         </TouchableOpacity>
-        <TouchableOpacity
-          style={styles.poiEditorButton}
-          accessibilityRole="button"
-          accessibilityLabel="Gestisci punti di interesse e aree"
-          onPress={() => navigation.navigate('PoiEditor')}
-        >
-          <MaterialIcons name="add-location-alt" color="#ffffff" size={20} />
-          <Text style={styles.poiEditorLabel}>Gestisci POI</Text>
-        </TouchableOpacity>
+        {isV2Channel || isEditor ? (
+          <TouchableOpacity
+            style={styles.poiEditorButton}
+            accessibilityRole="button"
+            accessibilityLabel="Gestisci punti di interesse e aree"
+            onPress={() => navigation.navigate('PoiEditor')}
+          >
+            <MaterialIcons name="add-location-alt" color="#ffffff" size={20} />
+            <Text style={styles.poiEditorLabel}>
+              {isV2Channel ? 'Gestisci POI · V2' : 'Gestisci POI'}
+            </Text>
+          </TouchableOpacity>
+        ) : null}
       </View>
       <View
         style={styles.mapArea}
