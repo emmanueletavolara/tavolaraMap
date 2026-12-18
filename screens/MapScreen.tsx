@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Alert, Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
 import { NavigationProp, useFocusEffect, useNavigation } from '@react-navigation/native';
@@ -163,7 +163,10 @@ export default function MapScreen() {
       });
   };
 
-  const visiblePois = pois.filter((poi) => selectedCategories.has(poi.category));
+  const visiblePois = useMemo(
+    () => pois.filter((poi) => selectedCategories.has(poi.category)),
+    [pois, selectedCategories]
+  );
 
   return (
     <View style={styles.container}>

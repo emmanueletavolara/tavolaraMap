@@ -16,6 +16,10 @@ import { INITIAL_REGION, INITIAL_ZOOM } from '../utils/LocationFilter';
 const MAP_STYLE = 'https://tiles.openfreemap.org/styles/liberty';
 const EMPTY_FC: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] };
 
+function isGeoJSONSource(source: unknown): source is GeoJSONSource {
+  return Boolean(source && typeof (source as GeoJSONSource).setData === 'function');
+}
+
 type EditorState = {
   mode: PoiEditorMode;
   point: MapCoordinate | null;
@@ -82,6 +86,7 @@ export default function PoiAreaEditorMap({
 }: PoiAreaEditorMapProps) {
   const containerRef = useRef<HTMLElement | null>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
+  const mapLoadedRef = useRef(false);
   const pointMarkerRef = useRef<Marker | null>(null);
   const vertexMarkersRef = useRef<Marker[]>([]);
   const existingMarkersRef = useRef<Marker[]>([]);
@@ -94,15 +99,20 @@ export default function PoiAreaEditorMap({
     existingPois,
     editingPoiId,
   });
+  const cadastralRef = useRef({ cadastral, showCadastral });
   const callbacksRef = useRef({ onSetPoint, onAddVertex, onMoveVertex });
   const syncRef = useRef<() => void>(() => {});
+  const syncCadastralRef = useRef<() => void>(() => {});
 
   stateRef.current = { mode, point, vertices, accentColor, existingPois, editingPoiId };
+  cadastralRef.current = { cadastral, showCadastral };
   callbacksRef.current = { onSetPoint, onAddVertex, onMoveVertex };
 
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
+
+    mapLoadedRef.current = false;
 
     const initialCenter: [number, number] = point
       ? [point.longitude, point.latitude]
@@ -131,8 +141,40 @@ export default function PoiAreaEditorMap({
 
     map.on('click', handleMapClick);
 
+    const syncCadastral = () => {
+      if (!mapLoadedRef.current || !map.getStyle()) return;
+      const { cadastral: currentCadastral, showCadastral: visible } = cadastralRef.current;
+      const data = (visible && currentCadastral ? currentCadastral : EMPTY_FC) as GeoJSON.FeatureCollection;
+      const existing = map.getSource('editor-cadastral');
+      if (isGeoJSONSource(existing)) {
+        existing.setData(data);
+        return;
+      }
+      if (existing) return;
+      map.addSource('editor-cadastral', { type: 'geojson', data });
+      const beforeId = map.getLayer('existing-poi-areas-fill') ? 'existing-poi-areas-fill' : undefined;
+      map.addLayer(
+        {
+          id: 'editor-cadastral-fill',
+          type: 'fill',
+          source: 'editor-cadastral',
+          paint: { 'fill-color': '#e2c48a', 'fill-opacity': 0.28 },
+        },
+        beforeId
+      );
+      map.addLayer(
+        {
+          id: 'editor-cadastral-line',
+          type: 'line',
+          source: 'editor-cadastral',
+          paint: { 'line-color': '#6b4f1d', 'line-width': 1 },
+        },
+        beforeId
+      );
+    };
+
     const syncEditor = () => {
-      if (!map.isStyleLoaded()) return;
+      if (!mapLoadedRef.current || !map.getStyle()) return;
       const st = stateRef.current;
       map.getCanvas().style.cursor = 'crosshair';
 
@@ -151,9 +193,9 @@ export default function PoiAreaEditorMap({
         features: otherFeatures,
       };
       const otherSrc = map.getSource('existing-poi-areas');
-      if (otherSrc instanceof GeoJSONSource) {
+      if (isGeoJSONSource(otherSrc)) {
         otherSrc.setData(otherData);
-      } else {
+      } else if (!otherSrc) {
         map.addSource('existing-poi-areas', { type: 'geojson', data: otherData });
         map.addLayer({
           id: 'existing-poi-areas-fill',
@@ -212,7 +254,7 @@ export default function PoiAreaEditorMap({
           : EMPTY_FC;
 
       const polySrc = map.getSource('draft-area-poly');
-      if (polySrc instanceof GeoJSONSource) {
+      if (isGeoJSONSource(polySrc)) {
         polySrc.setData(draftPolyData);
         if (map.getLayer('draft-area-fill')) {
           map.setPaintProperty('draft-area-fill', 'fill-color', st.accentColor);
@@ -220,7 +262,7 @@ export default function PoiAreaEditorMap({
         if (map.getLayer('draft-area-outline')) {
           map.setPaintProperty('draft-area-outline', 'line-color', st.accentColor);
         }
-      } else {
+      } else if (!polySrc) {
         map.addSource('draft-area-poly', { type: 'geojson', data: draftPolyData });
         map.addLayer({
           id: 'draft-area-fill',
@@ -237,12 +279,12 @@ export default function PoiAreaEditorMap({
       }
 
       const lineSrc = map.getSource('draft-area-line');
-      if (lineSrc instanceof GeoJSONSource) {
+      if (isGeoJSONSource(lineSrc)) {
         lineSrc.setData(draftLineData);
         if (map.getLayer('draft-area-line-layer')) {
           map.setPaintProperty('draft-area-line-layer', 'line-color', st.accentColor);
         }
-      } else {
+      } else if (!lineSrc) {
         map.addSource('draft-area-line', { type: 'geojson', data: draftLineData });
         map.addLayer({
           id: 'draft-area-line-layer',
@@ -291,9 +333,12 @@ export default function PoiAreaEditorMap({
     };
 
     syncRef.current = syncEditor;
+    syncCadastralRef.current = syncCadastral;
     const resize = () => map.resize();
     map.on('load', () => {
+      mapLoadedRef.current = true;
       resize();
+      syncCadastral();
       syncEditor();
     });
     const observer = new ResizeObserver(resize);
@@ -301,7 +346,9 @@ export default function PoiAreaEditorMap({
 
     return () => {
       observer.disconnect();
+      mapLoadedRef.current = false;
       syncRef.current = () => {};
+      syncCadastralRef.current = () => {};
       pointMarkerRef.current?.remove();
       vertexMarkersRef.current.forEach((m) => m.remove());
       existingMarkersRef.current.forEach((m) => m.remove());
@@ -331,37 +378,7 @@ export default function PoiAreaEditorMap({
 
   // Layer catasto opzionale di riferimento nell'editor
   useEffect(() => {
-    const map = mapRef.current;
-    if (!map) return;
-
-    const apply = () => {
-      if (!map.getStyle()) return;
-      const data = (showCadastral && cadastral ? cadastral : EMPTY_FC) as GeoJSON.FeatureCollection;
-      const existing = map.getSource('editor-cadastral');
-      if (existing instanceof GeoJSONSource) {
-        existing.setData(data);
-        return;
-      }
-      map.addSource('editor-cadastral', { type: 'geojson', data });
-      map.addLayer({
-        id: 'editor-cadastral-fill',
-        type: 'fill',
-        source: 'editor-cadastral',
-        paint: { 'fill-color': '#e2c48a', 'fill-opacity': 0.25 },
-      });
-      map.addLayer({
-        id: 'editor-cadastral-line',
-        type: 'line',
-        source: 'editor-cadastral',
-        paint: { 'line-color': '#6b4f1d', 'line-width': 1 },
-      });
-    };
-
-    if (map.isStyleLoaded()) apply();
-    else map.once('load', apply);
-    return () => {
-      map.off('load', apply);
-    };
+    syncCadastralRef.current();
   }, [cadastral, showCadastral]);
 
   return (

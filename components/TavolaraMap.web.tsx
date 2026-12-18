@@ -53,6 +53,10 @@ function buildPoiAreasGeoJson(pois: MapPoi[]): GeoJSON.FeatureCollection {
   return { type: 'FeatureCollection', features };
 }
 
+function isGeoJSONSource(source: unknown): source is GeoJSONSource {
+  return Boolean(source && typeof (source as GeoJSONSource).setData === 'function');
+}
+
 const EMPTY_CADASTRAL = { type: 'FeatureCollection' as const, features: [] };
 
 export default function TavolaraMap({
@@ -67,14 +71,18 @@ export default function TavolaraMap({
 }: TavolaraMapProps) {
   const containerRef = useRef<HTMLElement | null>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
+  const mapLoadedRef = useRef(false);
   const markersRef = useRef<Marker[]>([]);
   const userMarkerRef = useRef<Marker | null>(null);
   const onSelectRef = useRef(onSelectPoi);
   const overlayRef = useRef<OverlayState>({ pois, userLocation, showUserLocation, route });
+  const cadastralRef = useRef({ cadastral, showCadastral });
   const syncRef = useRef<() => void>(() => {});
+  const syncCadastralRef = useRef<() => void>(() => {});
 
   onSelectRef.current = onSelectPoi;
   overlayRef.current = { pois, userLocation, showUserLocation, route };
+  cadastralRef.current = { cadastral, showCadastral };
 
   useEffect(() => {
     const container = containerRef.current;
@@ -82,6 +90,7 @@ export default function TavolaraMap({
       return;
     }
 
+    mapLoadedRef.current = false;
     const map = new MapLibreMap({
       container,
       style: MAP_STYLE,
@@ -101,8 +110,55 @@ export default function TavolaraMap({
       }
     };
 
+    const syncCadastral = () => {
+      if (!mapLoadedRef.current || !map.getStyle()) {
+        return;
+      }
+      const { cadastral: currentCadastral, showCadastral: visible } = cadastralRef.current;
+      const data = (visible && currentCadastral ? currentCadastral : EMPTY_CADASTRAL) as GeoJSON.FeatureCollection;
+      const existing = map.getSource('cadastral');
+      if (isGeoJSONSource(existing)) {
+        existing.setData(data);
+        return;
+      }
+      if (existing) {
+        return;
+      }
+      map.addSource('cadastral', { type: 'geojson', data });
+      const beforeId = map.getLayer('poi-areas-fill') ? 'poi-areas-fill' : undefined;
+      map.addLayer(
+        {
+          id: 'cadastral-fill',
+          type: 'fill',
+          source: 'cadastral',
+          paint: {
+            'fill-color': [
+              'match',
+              ['get', 'parcel_kind'],
+              'acqua',
+              '#7eb6d6',
+              'strada',
+              '#c4b8a8',
+              '#e2c48a',
+            ],
+            'fill-opacity': 0.35,
+          },
+        },
+        beforeId
+      );
+      map.addLayer(
+        {
+          id: 'cadastral-line',
+          type: 'line',
+          source: 'cadastral',
+          paint: { 'line-color': '#6b4f1d', 'line-width': 1 },
+        },
+        beforeId
+      );
+    };
+
     const syncOverlays = () => {
-      if (!map.isStyleLoaded()) {
+      if (!mapLoadedRef.current || !map.getStyle()) {
         return;
       }
 
@@ -111,9 +167,9 @@ export default function TavolaraMap({
       // Aree poligonali associate ai POI
       const poiAreasData = buildPoiAreasGeoJson(state.pois);
       const existingAreas = map.getSource('poi-areas');
-      if (existingAreas instanceof GeoJSONSource) {
+      if (isGeoJSONSource(existingAreas)) {
         existingAreas.setData(poiAreasData);
-      } else {
+      } else if (!existingAreas) {
         map.addSource('poi-areas', { type: 'geojson', data: poiAreasData });
         map.addLayer({
           id: 'poi-areas-fill',
@@ -180,9 +236,9 @@ export default function TavolaraMap({
       };
       const existing = map.getSource('route');
       if (state.route.length > 1) {
-        if (existing instanceof GeoJSONSource) {
+        if (isGeoJSONSource(existing)) {
           existing.setData(routeData);
-        } else {
+        } else if (!existing) {
           map.addSource('route', { type: 'geojson', data: routeData });
           map.addLayer({
             id: 'route-line',
@@ -203,11 +259,14 @@ export default function TavolaraMap({
     };
 
     syncRef.current = syncOverlays;
+    syncCadastralRef.current = syncCadastral;
     const resize = () => {
       map.resize();
     };
     map.on('load', () => {
+      mapLoadedRef.current = true;
       resize();
+      syncCadastral();
       syncOverlays();
     });
     const observer = new ResizeObserver(resize);
@@ -215,7 +274,9 @@ export default function TavolaraMap({
 
     return () => {
       observer.disconnect();
+      mapLoadedRef.current = false;
       syncRef.current = () => {};
+      syncCadastralRef.current = () => {};
       markersRef.current.forEach((marker) => marker.remove());
       markersRef.current = [];
       userMarkerRef.current?.remove();
@@ -233,48 +294,7 @@ export default function TavolaraMap({
   }, [viewportHeight]);
 
   useEffect(() => {
-    const map = mapRef.current;
-    if (!map) return;
-
-    const apply = () => {
-      if (!map.getStyle()) return;
-      const data = (showCadastral && cadastral ? cadastral : EMPTY_CADASTRAL) as GeoJSON.FeatureCollection;
-      const existing = map.getSource('cadastral');
-      if (existing instanceof GeoJSONSource) {
-        existing.setData(data);
-        return;
-      }
-      map.addSource('cadastral', { type: 'geojson', data });
-      map.addLayer({
-        id: 'cadastral-fill',
-        type: 'fill',
-        source: 'cadastral',
-        paint: {
-          'fill-color': [
-            'match',
-            ['get', 'parcel_kind'],
-            'acqua',
-            '#7eb6d6',
-            'strada',
-            '#c4b8a8',
-            '#e2c48a',
-          ],
-          'fill-opacity': 0.35,
-        },
-      });
-      map.addLayer({
-        id: 'cadastral-line',
-        type: 'line',
-        source: 'cadastral',
-        paint: { 'line-color': '#6b4f1d', 'line-width': 1 },
-      });
-    };
-
-    if (map.isStyleLoaded()) apply();
-    else map.once('load', apply);
-    return () => {
-      map.off('load', apply);
-    };
+    syncCadastralRef.current();
   }, [cadastral, showCadastral]);
 
   return (
