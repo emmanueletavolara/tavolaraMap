@@ -10,7 +10,7 @@
     "splash": {
       "image": "./assets/splash-icon.png",
       "resizeMode": "contain",
-      "backgroundColor": "#ffffff"
+      "backgroundColor": "#0B2545"
     },
     "ios": {
       "supportsTablet": true
@@ -18,15 +18,18 @@
     "android": {
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#ffffff"
+        "backgroundColor": "#0B2545"
       }
     },
     "web": {
       "favicon": "./assets/favicon.png",
       "bundler": "metro",
       "lang": "it",
-      "name": "TavolaraMap",
-      "description": "Mappa interattiva, meteo e vista 3D dell'isola di Tavolara."
+      "name": "TavolaraMap V2",
+      "shortName": "Tavolara V2",
+      "description": "Mappa interattiva di Tavolara con gestione POI, aree, catasto, meteo, astronomia e vista 3D.",
+      "themeColor": "#0B2545",
+      "backgroundColor": "#0B2545"
     },
     "plugins": [
       [

@@ -5,7 +5,7 @@
   "outputDirectory": "dist",
   "rewrites": [
     {
-      "source": "/((?!_expo/|terrain/|assets/|favicon\\.ico).*)",
+      "source": "/((?!_expo/|terrain/|assets/|icons/|manifest\\.json|favicon\\.ico).*)",
       "destination": "/index.html"
     }
   ]
