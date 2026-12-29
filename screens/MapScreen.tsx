@@ -6,25 +6,31 @@ import * as Location from 'expo-location';
 import CategoryFilters from '../components/CategoryFilters';
 import IdentityBadges from '../components/IdentityBadges';
 import SampleDataNotice from '../components/SampleDataNotice';
+import ScenarioContextCard from '../components/ScenarioContextCard';
 import TavolaraMap from '../components/TavolaraMap';
+import V2ScenarioSimulator from '../components/V2ScenarioSimulator';
 import { isSupabaseConfigured, isV2Channel } from '../config/env';
 import { POI_CATEGORIES } from '../constants/categories';
 import { useAuth } from '../contexts/AuthContext';
+import { useScenario } from '../contexts/ScenarioContext';
 import { CadastralCollection, loadCadastralParcels } from '../data/cadastral';
 import { checkIsPoiEditor, loadPois, PoiSource } from '../data/pois';
+import { loadPastMemories } from '../data/scenarios';
 import { MapCoordinate, MapPoi } from '../types/map';
-import { RootStackParamList } from '../types/navigation';
+import { MainTabParamList, RootStackParamList } from '../types/navigation';
 import { POI, POICategory } from '../types/poi';
 import { formatAreaM2, formatDistanceM, haversineDistanceM } from '../utils/geometry';
 import { LOCATION_TRACKING_OPTIONS, LocationFilter } from '../utils/LocationFilter';
 
 export default function MapScreen() {
-  const navigation = useNavigation<NavigationProp<RootStackParamList>>();
+  const navigation = useNavigation<NavigationProp<RootStackParamList & MainTabParamList>>();
   const { user } = useAuth();
+  const { reportGpsPosition, recurrence } = useScenario();
   const [locationFilter] = useState(() => new LocationFilter());
   const [pois, setPois] = useState<POI[]>([]);
   const [source, setSource] = useState<PoiSource>('sample');
   const [isEditor, setIsEditor] = useState(false);
+  const [memoryCount, setMemoryCount] = useState(0);
   const [selectedCategories, setSelectedCategories] = useState<Set<POICategory>>(
     () => new Set(POI_CATEGORIES)
   );
@@ -49,10 +55,16 @@ export default function MapScreen() {
         setSource(result.source);
       });
 
+      void loadPastMemories(user?.id).then((res) => {
+        if (active) {
+          setMemoryCount(res.memories.length);
+        }
+      });
+
       return () => {
         active = false;
       };
-    }, [isEditor])
+    }, [isEditor, user?.id])
   );
 
   useEffect(() => {
@@ -93,8 +105,10 @@ export default function MapScreen() {
             if (cancelled) {
               return;
             }
-            setUserLocation(locationFilter.addLocation(location.coords));
+            const filtered = locationFilter.addLocation(location.coords);
+            setUserLocation(filtered);
             setShowUserLocation(true);
+            reportGpsPosition({ latitude: filtered.latitude, longitude: filtered.longitude });
           }
         );
 
@@ -116,7 +130,7 @@ export default function MapScreen() {
       cancelled = true;
       subscription?.remove();
     };
-  }, [locationFilter]);
+  }, [locationFilter, reportGpsPosition]);
 
   const toggleCategory = (category: POICategory) => {
     setSelectedCategories((current) => {
@@ -173,6 +187,19 @@ export default function MapScreen() {
       <SampleDataNotice
         mode={source === 'supabase' ? 'hidden' : isSupabaseConfigured ? 'empty' : 'offline'}
       />
+      {isV2Channel || isEditor ? (
+        <V2ScenarioSimulator
+          canPersistToDb={isEditor && isSupabaseConfigured}
+          onOpenMemoryMap={() => navigation.navigate('MemoryMap')}
+        />
+      ) : null}
+      <ScenarioContextCard
+        compact
+        memoryCount={memoryCount}
+        onOpenMemoryMap={() => navigation.navigate('MemoryMap')}
+        onOpenScene3D={() => navigation.navigate('Scene')}
+        onOpenWeather={() => navigation.navigate('Weather')}
+      />
       <View style={styles.topActions}>
         <TouchableOpacity
           style={styles.webcamButton}
@@ -183,6 +210,17 @@ export default function MapScreen() {
           <MaterialIcons name="videocam" color="#ffffff" size={22} />
           <Text style={styles.webcamLabel}>Webcam Live</Text>
         </TouchableOpacity>
+        {recurrence === 'past_memories' ? (
+          <TouchableOpacity
+            style={styles.memoryButton}
+            accessibilityRole="button"
+            accessibilityLabel="Apri la mappa dei miei ricordi"
+            onPress={() => navigation.navigate('MemoryMap')}
+          >
+            <MaterialIcons name="photo-album" color="#ffffff" size={20} />
+            <Text style={styles.poiEditorLabel}>Ricordi ({memoryCount})</Text>
+          </TouchableOpacity>
+        ) : null}
         {isV2Channel || isEditor ? (
           <TouchableOpacity
             style={styles.poiEditorButton}
@@ -327,6 +365,16 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     minHeight: 48,
     paddingHorizontal: 14,
+  },
+  memoryButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: '#9a3412',
+    borderRadius: 12,
+    minHeight: 48,
+    paddingHorizontal: 12,
   },
   poiEditorLabel: {
     color: '#ffffff',

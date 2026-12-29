@@ -8,6 +8,7 @@ import { useAuth } from '../contexts/AuthContext';
 import AuthScreen from '../screens/AuthScreen';
 import ExploreScreen from '../screens/ExploreScreen';
 import MapScreen from '../screens/MapScreen';
+import MemoryMapScreen from '../screens/MemoryMapScreen';
 import PoiDetailScreen from '../screens/PoiDetailScreen';
 import PoiEditorScreen from '../screens/PoiEditorScreen';
 import ProfileScreen from '../screens/ProfileScreen';
@@ -153,6 +154,11 @@ export default function Navigation() {
           name="PoiDetail"
           component={PoiDetailScreen}
           options={{ title: 'Scheda luogo' }}
+        />
+        <Stack.Screen
+          name="MemoryMap"
+          component={MemoryMapScreen}
+          options={{ title: 'Mappa dei miei ricordi' }}
         />
       </Stack.Navigator>
     </NavigationContainer>

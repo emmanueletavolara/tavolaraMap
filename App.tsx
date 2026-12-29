@@ -3,6 +3,7 @@ import { Platform } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AuthProvider } from './contexts/AuthContext';
+import { ScenarioProvider } from './contexts/ScenarioContext';
 import Navigation from './navigation';
 
 export default function App() {
@@ -15,8 +16,10 @@ export default function App() {
   return (
     <SafeAreaProvider>
       <AuthProvider>
-        <Navigation />
-        <StatusBar style="dark" />
+        <ScenarioProvider>
+          <Navigation />
+          <StatusBar style="dark" />
+        </ScenarioProvider>
       </AuthProvider>
     </SafeAreaProvider>
   );
