@@ -1,5 +1,5 @@
 import { CadastralCollection } from '../data/cadastral';
-import { PoiAreaGeometry, POICategory, PoiIdentity } from './poi';
+import { PoiAreaGeometry, POICategory, PoiIdentity, PoiStatus } from './poi';
 
 export type MapCoordinate = {
   latitude: number;
@@ -11,6 +11,7 @@ export type MapPoi = {
   name: string;
   description: string;
   category: POICategory;
+  status?: PoiStatus;
   latitude: number;
   longitude: number;
   identities?: PoiIdentity[];

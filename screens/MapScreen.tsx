@@ -15,7 +15,7 @@ import { checkIsPoiEditor, loadPois, PoiSource } from '../data/pois';
 import { MapCoordinate, MapPoi } from '../types/map';
 import { RootStackParamList } from '../types/navigation';
 import { POI, POICategory } from '../types/poi';
-import { formatAreaM2 } from '../utils/geometry';
+import { formatAreaM2, formatDistanceM, haversineDistanceM } from '../utils/geometry';
 import { LOCATION_TRACKING_OPTIONS, LocationFilter } from '../utils/LocationFilter';
 
 export default function MapScreen() {
@@ -41,7 +41,7 @@ export default function MapScreen() {
     useCallback(() => {
       let active = true;
 
-      loadPois().then((result) => {
+      loadPois({ includeDrafts: isV2Channel || isEditor }).then((result) => {
         if (!active) {
           return;
         }
@@ -52,7 +52,7 @@ export default function MapScreen() {
       return () => {
         active = false;
       };
-    }, [])
+    }, [isEditor])
   );
 
   useEffect(() => {
@@ -242,11 +242,29 @@ export default function MapScreen() {
               <Text style={styles.areaBadge}>Area mappata: {formatAreaM2(selectedPoi.area_m2)}</Text>
             ) : null}
             <Text style={styles.routeText}>
-              {route.length > 1
-                ? 'Linea retta dalla tua posizione. Non è un percorso stradale.'
-                : 'Attiva la posizione per tracciare la linea verso questo punto.'}
+              {route.length > 1 && userLocation
+                ? `Distanza in linea d'aria: ${formatDistanceM(
+                    haversineDistanceM(
+                      { latitude: userLocation.latitude, longitude: userLocation.longitude },
+                      { latitude: selectedPoi.latitude, longitude: selectedPoi.longitude }
+                    )
+                  )}. Non è un percorso stradale.`
+                : 'Attiva la posizione per vedere la distanza in linea d’aria.'}
             </Text>
             <View style={styles.routeActions}>
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityLabel="Apri scheda completa del luogo"
+                onPress={() => {
+                  const fullPoi = pois.find((p) => p.id === selectedPoi.id);
+                  navigation.navigate('PoiDetail', {
+                    poiId: selectedPoi.id,
+                    initialPoi: fullPoi,
+                  });
+                }}
+              >
+                <Text style={styles.routePrimary}>Scheda completa</Text>
+              </TouchableOpacity>
               <TouchableOpacity
                 accessibilityRole="button"
                 accessibilityLabel="Chiudi il percorso"
@@ -262,7 +280,7 @@ export default function MapScreen() {
                   accessibilityRole="button"
                   onPress={() => navigation.navigate('PoiEditor', { poiId: selectedPoi.id })}
                 >
-                  <Text style={styles.routeClose}>Modifica punto</Text>
+                  <Text style={styles.routeClose}>Modifica</Text>
                 </TouchableOpacity>
               ) : null}
             </View>
@@ -402,5 +420,9 @@ const styles = StyleSheet.create({
   routeClose: {
     color: '#0066cc',
     fontWeight: '700',
+  },
+  routePrimary: {
+    color: '#0f766e',
+    fontWeight: '800',
   },
 });

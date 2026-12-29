@@ -12,9 +12,12 @@ import {
   View,
 } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
-import { RouteProp, useNavigation, useRoute } from '@react-navigation/native';
+import { NavigationProp, RouteProp, useNavigation, useRoute } from '@react-navigation/native';
 import IdentityBadges from '../components/IdentityBadges';
 import PoiAreaEditorMap from '../components/PoiAreaEditorMap';
+import PoiCompletenessBar from '../components/PoiCompletenessBar';
+import PoiRelationsAndVoicePanel from '../components/PoiRelationsAndVoicePanel';
+import PoiRichFieldsEditor from '../components/PoiRichFieldsEditor';
 import { isSupabaseConfigured } from '../config/env';
 import { CATEGORY_ICONS, CATEGORY_NAMES, POI_CATEGORIES } from '../constants/categories';
 import {
@@ -22,19 +25,42 @@ import {
   IDENTITY_COLOR_PRESETS,
   IDENTITY_KIND_LABELS,
 } from '../constants/identities';
+import {
+  computePoiCompleteness,
+  POI_STATUS_META,
+  POI_STATUS_ORDER,
+} from '../constants/poiRich';
 import { useAuth } from '../contexts/AuthContext';
 import { CadastralCollection, loadCadastralParcels } from '../data/cadastral';
 import {
   checkIsPoiEditor,
   createIdentity,
   deletePoi,
+  deletePoiRelation,
+  deletePoiVoiceNote,
   loadIdentities,
+  loadPoiRelations,
   loadPois,
+  loadPoiVoiceNotes,
   savePoi,
+  savePoiRelation,
+  savePoiVoiceNote,
 } from '../data/pois';
 import { MapCoordinate, PoiEditorMode } from '../types/map';
 import { RootStackParamList } from '../types/navigation';
-import { IdentityKind, POI, POICategory, PoiIdentity } from '../types/poi';
+import {
+  IdentityKind,
+  POI,
+  POICategory,
+  PoiIdentity,
+  PoiRelation,
+  PoiRelationInput,
+  PoiSeasonality,
+  PoiStatus,
+  PoiVoiceNote,
+  PoiVoiceNoteInput,
+  PoiWeatherProfile,
+} from '../types/poi';
 import {
   estimatePolygonAreaM2,
   formatAreaM2,
@@ -59,7 +85,7 @@ function confirmAction(title: string, message: string): Promise<boolean> {
 }
 
 export default function PoiEditorScreen() {
-  const navigation = useNavigation();
+  const navigation = useNavigation<NavigationProp<RootStackParamList>>();
   const route = useRoute<RouteProp<RootStackParamList, 'PoiEditor'>>();
   const initialPoiId = route.params?.poiId;
   const { user } = useAuth();
@@ -77,6 +103,7 @@ export default function PoiEditorScreen() {
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [category, setCategory] = useState<POICategory>('beach');
+  const [status, setStatus] = useState<PoiStatus>('draft');
   const [selectedIdentityIds, setSelectedIdentityIds] = useState<string[]>([]);
   const [point, setPoint] = useState<MapCoordinate>({
     latitude: INITIAL_REGION.latitude,
@@ -84,12 +111,28 @@ export default function PoiEditorScreen() {
   });
   const [latText, setLatText] = useState(String(INITIAL_REGION.latitude));
   const [lonText, setLonText] = useState(String(INITIAL_REGION.longitude));
+  const [elevationText, setElevationText] = useState('');
   const [vertices, setVertices] = useState<MapCoordinate[]>([]);
   const [openingHours, setOpeningHours] = useState('');
   const [priceInfo, setPriceInfo] = useState('');
   const [bookingRequired, setBookingRequired] = useState(false);
   const [contactInfo, setContactInfo] = useState('');
   const [accessibilityInfo, setAccessibilityInfo] = useState('');
+
+  // Dimensioni ricche POI
+  const [history, setHistory] = useState('');
+  const [curiosities, setCuriosities] = useState('');
+  const [tips, setTips] = useState('');
+  const [terrainTypes, setTerrainTypes] = useState<string[]>([]);
+  const [terrainNotes, setTerrainNotes] = useState('');
+  const [seasonality, setSeasonality] = useState<PoiSeasonality>({});
+  const [weatherProfile, setWeatherProfile] = useState<PoiWeatherProfile>({});
+
+  // Relazioni e note vocali del POI selezionato
+  const [relations, setRelations] = useState<PoiRelation[]>([]);
+  const [relationsAvailable, setRelationsAvailable] = useState(true);
+  const [voiceNotes, setVoiceNotes] = useState<PoiVoiceNote[]>([]);
+  const [voiceNotesAvailable, setVoiceNotesAvailable] = useState(true);
 
   // Creazione rapida nuova identità
   const [showNewIdentityForm, setShowNewIdentityForm] = useState(false);
@@ -106,21 +149,48 @@ export default function PoiEditorScreen() {
   const [statusMessage, setStatusMessage] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
 
+  const loadPoiAuxData = useCallback(async (poiId: string | null) => {
+    if (!poiId) {
+      setRelations([]);
+      setVoiceNotes([]);
+      return;
+    }
+    const [relRes, notesRes] = await Promise.all([
+      loadPoiRelations(poiId),
+      loadPoiVoiceNotes(poiId),
+    ]);
+    setRelations(relRes.relations);
+    setRelationsAvailable(relRes.available);
+    setVoiceNotes(notesRes.notes);
+    setVoiceNotesAvailable(notesRes.available);
+  }, []);
+
   const applyPoiToForm = useCallback(
     (poi: POI, catalog: PoiIdentity[]) => {
       setEditingId(poi.id);
       setName(poi.name);
       setDescription(poi.description);
       setCategory(poi.category);
+      setStatus(poi.status);
       setPoint({ latitude: poi.latitude, longitude: poi.longitude });
       setLatText(String(poi.latitude));
       setLonText(String(poi.longitude));
+      setElevationText(
+        poi.elevation_m !== null && poi.elevation_m !== undefined ? String(poi.elevation_m) : ''
+      );
       setVertices(geometryToVertices(poi.area_geojson));
       setOpeningHours(poi.opening_hours ?? '');
       setPriceInfo(poi.price_info ?? '');
       setBookingRequired(poi.booking_required === true);
       setContactInfo(poi.contact_info ?? '');
       setAccessibilityInfo(poi.accessibility_info ?? '');
+      setHistory(poi.history ?? '');
+      setCuriosities(poi.curiosities ?? '');
+      setTips(poi.tips ?? '');
+      setTerrainTypes(poi.terrain_types ?? []);
+      setTerrainNotes(poi.terrain_notes ?? '');
+      setSeasonality(poi.seasonality ?? {});
+      setWeatherProfile(poi.weather_profile ?? {});
 
       const matchedIds = poi.identities
         .map((idObj) => {
@@ -134,8 +204,9 @@ export default function PoiEditorScreen() {
       );
       setStatusMessage('');
       setErrorMessage('');
+      void loadPoiAuxData(poi.id);
     },
-    []
+    [loadPoiAuxData]
   );
 
   const resetFormForNew = useCallback((catalog: PoiIdentity[]) => {
@@ -144,6 +215,7 @@ export default function PoiEditorScreen() {
     setName('');
     setDescription('');
     setCategory('beach');
+    setStatus('draft');
     setSelectedIdentityIds(catalog[0] ? [catalog[0].id] : []);
     const defaultCoord = {
       latitude: Number(INITIAL_REGION.latitude.toFixed(6)),
@@ -152,12 +224,22 @@ export default function PoiEditorScreen() {
     setPoint(defaultCoord);
     setLatText(String(defaultCoord.latitude));
     setLonText(String(defaultCoord.longitude));
+    setElevationText('');
     setVertices([]);
     setOpeningHours('');
     setPriceInfo('');
     setBookingRequired(false);
     setContactInfo('');
     setAccessibilityInfo('');
+    setHistory('');
+    setCuriosities('');
+    setTips('');
+    setTerrainTypes([]);
+    setTerrainNotes('');
+    setSeasonality({});
+    setWeatherProfile({});
+    setRelations([]);
+    setVoiceNotes([]);
     setStatusMessage('');
     setErrorMessage('');
   }, []);
@@ -166,7 +248,7 @@ export default function PoiEditorScreen() {
     async (selectId?: string | null) => {
       setLoading(true);
       const [poisResult, identitiesResult, editorAllowed] = await Promise.all([
-        loadPois({ includeSamplesWhenEmpty: false }),
+        loadPois({ includeSamplesWhenEmpty: false, includeDrafts: true }),
         loadIdentities(),
         user ? checkIsPoiEditor() : Promise.resolve(false),
       ]);
@@ -206,6 +288,59 @@ export default function PoiEditorScreen() {
   }, [identities, selectedIdentityIds]);
 
   const estimatedAreaM2 = useMemo(() => estimatePolygonAreaM2(vertices), [vertices]);
+
+  const completeness = useMemo(
+    () =>
+      computePoiCompleteness(
+        {
+          latitude: point.latitude,
+          longitude: point.longitude,
+          history,
+          curiosities,
+          tips,
+          terrain_types: terrainTypes,
+          terrain_notes: terrainNotes,
+          seasonality,
+          weather_profile: weatherProfile,
+        },
+        relations.length,
+        Math.max(0, pois.filter((p) => p.id !== editingId).length)
+      ),
+    [
+      curiosities,
+      editingId,
+      history,
+      point.latitude,
+      point.longitude,
+      pois,
+      relations.length,
+      seasonality,
+      terrainNotes,
+      terrainTypes,
+      tips,
+      weatherProfile,
+    ]
+  );
+
+  const handleAddRelation = useCallback(async (input: PoiRelationInput) => {
+    const created = await savePoiRelation(input);
+    setRelations((current) => [created, ...current]);
+  }, []);
+
+  const handleDeleteRelation = useCallback(async (relationId: string) => {
+    await deletePoiRelation(relationId);
+    setRelations((current) => current.filter((item) => item.id !== relationId));
+  }, []);
+
+  const handleAddVoiceNote = useCallback(async (input: PoiVoiceNoteInput) => {
+    const created = await savePoiVoiceNote(input);
+    setVoiceNotes((current) => [created, ...current]);
+  }, []);
+
+  const handleDeleteVoiceNote = useCallback(async (noteId: string) => {
+    await deletePoiVoiceNote(noteId);
+    setVoiceNotes((current) => current.filter((item) => item.id !== noteId));
+  }, []);
 
   const handleSetPoint = useCallback((coord: MapCoordinate) => {
     setPoint(coord);
@@ -336,6 +471,17 @@ export default function PoiEditorScreen() {
       return;
     }
 
+    const trimmedElev = elevationText.trim();
+    let elevationM: number | null = null;
+    if (trimmedElev) {
+      const parsedElev = Number(trimmedElev.replace(',', '.'));
+      if (!Number.isFinite(parsedElev) || parsedElev < -500 || parsedElev > 2000) {
+        setErrorMessage('Quota / altitudine non valida (usa un valore in metri tra -500 e 2000).');
+        return;
+      }
+      elevationM = parsedElev;
+    }
+
     setSaving(true);
     try {
       const saved = await savePoi(
@@ -344,11 +490,20 @@ export default function PoiEditorScreen() {
           name,
           description,
           category,
+          status,
           identityIds: selectedIdentityIds,
           latitude: lat,
           longitude: lon,
+          elevation_m: elevationM,
           area_geojson: verticesToPolygon(vertices),
           accessibility_info: accessibilityInfo,
+          history,
+          curiosities,
+          tips,
+          terrain_types: terrainTypes,
+          terrain_notes: terrainNotes,
+          seasonality,
+          weather_profile: weatherProfile,
           opening_hours: openingHours,
           price_info: priceInfo,
           booking_required: bookingRequired,
@@ -365,10 +520,11 @@ export default function PoiEditorScreen() {
         return updated.sort((a, b) => a.name.localeCompare(b.name, 'it'));
       });
       setEditingId(saved.id);
+      void loadPoiAuxData(saved.id);
       setStatusMessage(
         editingId
-          ? `Punto "${saved.name}" aggiornato su Supabase.`
-          : `Punto "${saved.name}" salvato su Supabase.`
+          ? `Punto "${saved.name}" aggiornato su Supabase (${POI_STATUS_META[saved.status].label}).`
+          : `Punto "${saved.name}" salvato su Supabase (${POI_STATUS_META[saved.status].label}).`
       );
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : 'Salvataggio non riuscito.');
@@ -475,6 +631,7 @@ export default function PoiEditorScreen() {
           <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.poiStrip}>
             {pois.map((item) => {
               const active = item.id === editingId;
+              const stMeta = POI_STATUS_META[item.status];
               return (
                 <TouchableOpacity
                   key={item.id}
@@ -482,9 +639,16 @@ export default function PoiEditorScreen() {
                   onPress={() => applyPoiToForm(item, identities)}
                   accessibilityRole="button"
                 >
-                  <Text style={[styles.poiChipTitle, active ? styles.poiChipTitleActive : null]}>
-                    {CATEGORY_ICONS[item.category]} {item.name}
-                  </Text>
+                  <View style={styles.poiChipHeader}>
+                    <Text style={[styles.poiChipTitle, active ? styles.poiChipTitleActive : null]}>
+                      {CATEGORY_ICONS[item.category]} {item.name}
+                    </Text>
+                    <View style={[styles.statusMini, { backgroundColor: stMeta.bg }]}>
+                      <Text style={[styles.statusMiniText, { color: stMeta.color }]}>
+                        {stMeta.label}
+                      </Text>
+                    </View>
+                  </View>
                   <IdentityBadges identities={item.identities} compact />
                   {item.area_m2 ? (
                     <Text style={styles.poiChipMeta}>Area: {formatAreaM2(item.area_m2)}</Text>
@@ -627,6 +791,16 @@ export default function PoiEditorScreen() {
               placeholder="9.68316"
             />
           </View>
+          <View style={styles.coordField}>
+            <Text style={styles.label}>Quota (m)</Text>
+            <TextInput
+              style={styles.input}
+              value={elevationText}
+              onChangeText={setElevationText}
+              keyboardType="numeric"
+              placeholder="es. 558"
+            />
+          </View>
         </View>
       </View>
 
@@ -751,7 +925,54 @@ export default function PoiEditorScreen() {
 
       {/* Dettagli del punto */}
       <View style={styles.card}>
-        <Text style={styles.sectionTitle}>3. Scheda del punto</Text>
+        <View style={styles.cardHeader}>
+          <Text style={styles.sectionTitle}>3. Scheda del punto</Text>
+          {editingId ? (
+            <TouchableOpacity
+              style={styles.smallTool}
+              onPress={() => {
+                const currentPoi = pois.find((p) => p.id === editingId);
+                navigation.navigate('PoiDetail', { poiId: editingId, initialPoi: currentPoi });
+              }}
+              accessibilityRole="button"
+            >
+              <Text style={styles.smallToolText}>Apri anteprima scheda</Text>
+            </TouchableOpacity>
+          ) : null}
+        </View>
+
+        <PoiCompletenessBar completeness={completeness} />
+
+        <Text style={styles.label}>Stato editoriale</Text>
+        <View style={styles.rowWrap}>
+          {POI_STATUS_ORDER.map((st) => {
+            const active = status === st;
+            const meta = POI_STATUS_META[st];
+            return (
+              <TouchableOpacity
+                key={st}
+                style={[
+                  styles.statusOption,
+                  active ? { backgroundColor: meta.bg, borderColor: meta.color } : null,
+                ]}
+                onPress={() => setStatus(st)}
+                accessibilityRole="button"
+                accessibilityState={{ selected: active }}
+              >
+                <Text
+                  style={[
+                    styles.statusOptionText,
+                    active ? { color: meta.color, fontWeight: '800' } : null,
+                  ]}
+                >
+                  {active ? '✓ ' : ''}
+                  {meta.label}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+        <Text style={styles.statusHint}>{POI_STATUS_META[status].description}</Text>
 
         <Text style={styles.label}>Nome *</Text>
         <TextInput
@@ -830,6 +1051,25 @@ export default function PoiEditorScreen() {
           numberOfLines={2}
         />
 
+        <View style={styles.richDivider}>
+          <PoiRichFieldsEditor
+            history={history}
+            onChangeHistory={setHistory}
+            curiosities={curiosities}
+            onChangeCuriosities={setCuriosities}
+            tips={tips}
+            onChangeTips={setTips}
+            terrainTypes={terrainTypes}
+            onChangeTerrainTypes={setTerrainTypes}
+            terrainNotes={terrainNotes}
+            onChangeTerrainNotes={setTerrainNotes}
+            seasonality={seasonality}
+            onChangeSeasonality={setSeasonality}
+            weatherProfile={weatherProfile}
+            onChangeWeatherProfile={setWeatherProfile}
+          />
+        </View>
+
         {errorMessage ? <Text style={styles.errorText}>{errorMessage}</Text> : null}
         {statusMessage ? <Text style={styles.successText}>{statusMessage}</Text> : null}
 
@@ -846,7 +1086,7 @@ export default function PoiEditorScreen() {
               {saving
                 ? 'Salvataggio...'
                 : editingId
-                  ? 'Aggiorna punto e area'
+                  ? 'Aggiorna scheda e area'
                   : 'Salva nuovo punto'}
             </Text>
           </TouchableOpacity>
@@ -865,6 +1105,22 @@ export default function PoiEditorScreen() {
           ) : null}
         </View>
       </View>
+
+      {/* Percorsi, relazioni e note vocali */}
+      <PoiRelationsAndVoicePanel
+        poiId={editingId}
+        currentCoord={point}
+        allPois={pois}
+        relations={relations}
+        relationsAvailable={relationsAvailable}
+        voiceNotes={voiceNotes}
+        voiceNotesAvailable={voiceNotesAvailable}
+        isEditor={isEditor}
+        onAddRelation={handleAddRelation}
+        onDeleteRelation={handleDeleteRelation}
+        onAddVoiceNote={handleAddVoiceNote}
+        onDeleteVoiceNote={handleDeleteVoiceNote}
+      />
     </ScrollView>
   );
 }
@@ -988,6 +1244,46 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: '#111827',
     marginBottom: 2,
+    flex: 1,
+  },
+  poiChipHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 6,
+  },
+  statusMini: {
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 99,
+  },
+  statusMiniText: {
+    fontSize: 10,
+    fontWeight: '800',
+  },
+  statusOption: {
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 10,
+    borderWidth: 1.5,
+    borderColor: '#cbd5e1',
+    backgroundColor: '#ffffff',
+  },
+  statusOptionText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#374151',
+  },
+  statusHint: {
+    fontSize: 12,
+    color: '#64748b',
+    marginTop: 4,
+  },
+  richDivider: {
+    marginTop: 18,
+    paddingTop: 14,
+    borderTopWidth: 1,
+    borderTopColor: '#e5e7eb',
   },
   poiChipTitleActive: {
     color: '#0052a3',
