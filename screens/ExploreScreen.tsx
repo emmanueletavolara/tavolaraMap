@@ -13,14 +13,12 @@ import { NavigationProp, useFocusEffect, useNavigation } from '@react-navigation
 import CategoryFilters from '../components/CategoryFilters';
 import IdentityBadges from '../components/IdentityBadges';
 import SampleDataNotice from '../components/SampleDataNotice';
-import ScenarioContextCard from '../components/ScenarioContextCard';
 import V2ScenarioSimulator from '../components/V2ScenarioSimulator';
 import { isSupabaseConfigured, isV2Channel } from '../config/env';
 import { CATEGORY_ICONS, CATEGORY_NAMES, POI_CATEGORIES } from '../constants/categories';
 import { POI_STATUS_META, TERRAIN_LABEL_BY_SLUG, WIND_NAME_BY_CODE } from '../constants/poiRich';
 import { useAuth } from '../contexts/AuthContext';
 import { checkIsPoiEditor, loadIdentities, loadPois, PoiSource } from '../data/pois';
-import { loadPastMemories } from '../data/scenarios';
 import { MainTabParamList, RootStackParamList } from '../types/navigation';
 import { POI, POICategory, PoiIdentity } from '../types/poi';
 import { formatAreaM2 } from '../utils/geometry';
@@ -32,7 +30,6 @@ export default function ExploreScreen() {
   const [identities, setIdentities] = useState<PoiIdentity[]>([]);
   const [source, setSource] = useState<PoiSource>('sample');
   const [isEditor, setIsEditor] = useState(false);
-  const [memoryCount, setMemoryCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [selectedCategories, setSelectedCategories] = useState<Set<POICategory>>(
     () => new Set(POI_CATEGORIES)
@@ -43,15 +40,13 @@ export default function ExploreScreen() {
     setLoading(true);
     const editorAllowed = user ? await checkIsPoiEditor() : false;
     setIsEditor(editorAllowed);
-    const [poisResult, identitiesResult, memoriesResult] = await Promise.all([
-      loadPois({ includeDrafts: editorAllowed || isV2Channel }),
+    const [poisResult, identitiesResult] = await Promise.all([
+      loadPois({ includeDrafts: isV2Channel }),
       loadIdentities(),
-      loadPastMemories(user?.id),
     ]);
     setPois(poisResult.pois);
     setSource(poisResult.source);
     setIdentities(identitiesResult.identities);
-    setMemoryCount(memoriesResult.memories.length);
     setLoading(false);
   }, [user]);
 
@@ -144,18 +139,12 @@ export default function ExploreScreen() {
       <SampleDataNotice
         mode={source === 'supabase' ? 'hidden' : isSupabaseConfigured ? 'empty' : 'offline'}
       />
-      {isV2Channel || isEditor ? (
+      {isV2Channel ? (
         <V2ScenarioSimulator
           canPersistToDb={isEditor && isSupabaseConfigured}
           onOpenMemoryMap={() => navigation.navigate('MemoryMap')}
         />
       ) : null}
-      <ScenarioContextCard
-        memoryCount={memoryCount}
-        onOpenMemoryMap={() => navigation.navigate('MemoryMap')}
-        onOpenScene3D={() => navigation.navigate('Scene')}
-        onOpenWeather={() => navigation.navigate('Weather')}
-      />
       {loading && pois.length === 0 ? (
         <View style={styles.centered}>
           <ActivityIndicator size="large" color="#0066cc" accessibilityLabel="Caricamento" />

@@ -6,7 +6,6 @@ import * as Location from 'expo-location';
 import CategoryFilters from '../components/CategoryFilters';
 import IdentityBadges from '../components/IdentityBadges';
 import SampleDataNotice from '../components/SampleDataNotice';
-import ScenarioContextCard from '../components/ScenarioContextCard';
 import TavolaraMap from '../components/TavolaraMap';
 import V2ScenarioSimulator from '../components/V2ScenarioSimulator';
 import { isSupabaseConfigured, isV2Channel } from '../config/env';
@@ -47,7 +46,7 @@ export default function MapScreen() {
     useCallback(() => {
       let active = true;
 
-      loadPois({ includeDrafts: isV2Channel || isEditor }).then((result) => {
+      loadPois({ includeDrafts: isV2Channel }).then((result) => {
         if (!active) {
           return;
         }
@@ -187,19 +186,12 @@ export default function MapScreen() {
       <SampleDataNotice
         mode={source === 'supabase' ? 'hidden' : isSupabaseConfigured ? 'empty' : 'offline'}
       />
-      {isV2Channel || isEditor ? (
+      {isV2Channel ? (
         <V2ScenarioSimulator
           canPersistToDb={isEditor && isSupabaseConfigured}
           onOpenMemoryMap={() => navigation.navigate('MemoryMap')}
         />
       ) : null}
-      <ScenarioContextCard
-        compact
-        memoryCount={memoryCount}
-        onOpenMemoryMap={() => navigation.navigate('MemoryMap')}
-        onOpenScene3D={() => navigation.navigate('Scene')}
-        onOpenWeather={() => navigation.navigate('Weather')}
-      />
       <View style={styles.topActions}>
         <TouchableOpacity
           style={styles.webcamButton}
@@ -221,7 +213,7 @@ export default function MapScreen() {
             <Text style={styles.poiEditorLabel}>Ricordi ({memoryCount})</Text>
           </TouchableOpacity>
         ) : null}
-        {isV2Channel || isEditor ? (
+        {isV2Channel ? (
           <TouchableOpacity
             style={styles.poiEditorButton}
             accessibilityRole="button"
@@ -229,9 +221,7 @@ export default function MapScreen() {
             onPress={() => navigation.navigate('PoiEditor')}
           >
             <MaterialIcons name="add-location-alt" color="#ffffff" size={20} />
-            <Text style={styles.poiEditorLabel}>
-              {isV2Channel ? 'Gestisci POI · V2' : 'Gestisci POI'}
-            </Text>
+            <Text style={styles.poiEditorLabel}>Gestisci POI · V2</Text>
           </TouchableOpacity>
         ) : null}
       </View>
@@ -256,7 +246,7 @@ export default function MapScreen() {
         <View style={styles.filters} pointerEvents="box-none">
           <View style={styles.filterCard} pointerEvents="auto">
             <CategoryFilters selected={selectedCategories} onToggle={toggleCategory} />
-            {Platform.OS === 'web' ? (
+            {isV2Channel && Platform.OS === 'web' ? (
               <TouchableOpacity
                 accessibilityRole="button"
                 accessibilityState={{ selected: showCadastral }}
@@ -313,7 +303,7 @@ export default function MapScreen() {
               >
                 <Text style={styles.routeClose}>Chiudi</Text>
               </TouchableOpacity>
-              {isEditor && source === 'supabase' ? (
+              {isV2Channel && isEditor && source === 'supabase' ? (
                 <TouchableOpacity
                   accessibilityRole="button"
                   onPress={() => navigation.navigate('PoiEditor', { poiId: selectedPoi.id })}
