@@ -6,16 +6,23 @@ import * as Location from 'expo-location';
 import CategoryFilters from '../components/CategoryFilters';
 import IdentityBadges from '../components/IdentityBadges';
 import SampleDataNotice from '../components/SampleDataNotice';
-import ScenarioContextCard from '../components/ScenarioContextCard';
 import TavolaraMap from '../components/TavolaraMap';
 import V2ScenarioSimulator from '../components/V2ScenarioSimulator';
 import { isSupabaseConfigured, isV2Channel } from '../config/env';
 import { POI_CATEGORIES } from '../constants/categories';
 import { useAuth } from '../contexts/AuthContext';
 import { useScenario } from '../contexts/ScenarioContext';
+import {
+  buildDemoAisVessels,
+  loadAisSnapshot,
+  ROUTE_DIRECTION_LABELS,
+  VESSEL_CLASS_META,
+} from '../data/ais';
 import { CadastralCollection, loadCadastralParcels } from '../data/cadastral';
+import { loadMarineSnapshot, MarineSnapshot } from '../data/marine';
 import { checkIsPoiEditor, loadPois, PoiSource } from '../data/pois';
 import { loadPastMemories } from '../data/scenarios';
+import { AisVessel } from '../types/ais';
 import { MapCoordinate, MapPoi } from '../types/map';
 import { MainTabParamList, RootStackParamList } from '../types/navigation';
 import { POI, POICategory } from '../types/poi';
@@ -42,12 +49,19 @@ export default function MapScreen() {
   const [showCadastral, setShowCadastral] = useState(false);
   const [cadastral, setCadastral] = useState<CadastralCollection | null>(null);
   const [cadastralError, setCadastralError] = useState('');
+  const [showAis, setShowAis] = useState(true);
+  const [demoAis, setDemoAis] = useState(false);
+  const [aisVessels, setAisVessels] = useState<AisVessel[]>([]);
+  const [selectedVessel, setSelectedVessel] = useState<AisVessel | null>(null);
+  const [showBathymetry, setShowBathymetry] = useState(false);
+  const [showCurrents, setShowCurrents] = useState(false);
+  const [marine, setMarine] = useState<MarineSnapshot | null>(null);
 
   useFocusEffect(
     useCallback(() => {
       let active = true;
 
-      loadPois({ includeDrafts: isV2Channel || isEditor }).then((result) => {
+      loadPois({ includeDrafts: isV2Channel }).then((result) => {
         if (!active) {
           return;
         }
@@ -61,11 +75,31 @@ export default function MapScreen() {
         }
       });
 
+      void loadAisSnapshot(45).then((snap) => {
+        if (active) {
+          setAisVessels(snap.vessels);
+        }
+      });
+
+      void loadMarineSnapshot().then((mSnap) => {
+        if (active) {
+          setMarine(mSnap);
+        }
+      });
+
       return () => {
         active = false;
       };
     }, [isEditor, user?.id])
   );
+
+  useEffect(() => {
+    if (!showAis) return;
+    const timer = setInterval(() => {
+      void loadAisSnapshot(45).then((snap) => setAisVessels(snap.vessels));
+    }, 60 * 1000);
+    return () => clearInterval(timer);
+  }, [showAis]);
 
   useEffect(() => {
     let active = true;
@@ -182,24 +216,24 @@ export default function MapScreen() {
     [pois, selectedCategories]
   );
 
+  const displayedVessels = useMemo(() => {
+    if (!showAis) return [];
+    if (aisVessels.length > 0) return aisVessels;
+    if (demoAis) return buildDemoAisVessels();
+    return [];
+  }, [aisVessels, demoAis, showAis]);
+
   return (
     <View style={styles.container}>
       <SampleDataNotice
         mode={source === 'supabase' ? 'hidden' : isSupabaseConfigured ? 'empty' : 'offline'}
       />
-      {isV2Channel || isEditor ? (
+      {isV2Channel ? (
         <V2ScenarioSimulator
           canPersistToDb={isEditor && isSupabaseConfigured}
           onOpenMemoryMap={() => navigation.navigate('MemoryMap')}
         />
       ) : null}
-      <ScenarioContextCard
-        compact
-        memoryCount={memoryCount}
-        onOpenMemoryMap={() => navigation.navigate('MemoryMap')}
-        onOpenScene3D={() => navigation.navigate('Scene')}
-        onOpenWeather={() => navigation.navigate('Weather')}
-      />
       <View style={styles.topActions}>
         <TouchableOpacity
           style={styles.webcamButton}
@@ -221,7 +255,7 @@ export default function MapScreen() {
             <Text style={styles.poiEditorLabel}>Ricordi ({memoryCount})</Text>
           </TouchableOpacity>
         ) : null}
-        {isV2Channel || isEditor ? (
+        {isV2Channel ? (
           <TouchableOpacity
             style={styles.poiEditorButton}
             accessibilityRole="button"
@@ -229,9 +263,7 @@ export default function MapScreen() {
             onPress={() => navigation.navigate('PoiEditor')}
           >
             <MaterialIcons name="add-location-alt" color="#ffffff" size={20} />
-            <Text style={styles.poiEditorLabel}>
-              {isV2Channel ? 'Gestisci POI · V2' : 'Gestisci POI'}
-            </Text>
+            <Text style={styles.poiEditorLabel}>Gestisci POI · V2</Text>
           </TouchableOpacity>
         ) : null}
       </View>
@@ -247,16 +279,78 @@ export default function MapScreen() {
           userLocation={userLocation}
           showUserLocation={showUserLocation}
           route={route}
-          onSelectPoi={selectPoi}
+          onSelectPoi={(poi) => {
+            setSelectedVessel(null);
+            selectPoi(poi);
+          }}
           viewportHeight={mapHeight}
           cadastral={cadastral}
           showCadastral={showCadastral}
+          vessels={displayedVessels}
+          showAis={showAis}
+          onSelectVessel={(vessel) => {
+            setSelectedPoi(null);
+            setRoute([]);
+            setSelectedVessel(vessel);
+          }}
+          showBathymetry={showBathymetry}
+          showCurrents={showCurrents}
+          marine={marine}
         />
 
         <View style={styles.filters} pointerEvents="box-none">
           <View style={styles.filterCard} pointerEvents="auto">
             <CategoryFilters selected={selectedCategories} onToggle={toggleCategory} />
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityState={{ selected: showAis }}
+              style={[styles.aisButton, showAis ? styles.aisButtonOn : null]}
+              onPress={() => {
+                setShowAis((v) => !v);
+                if (showAis) setSelectedVessel(null);
+              }}
+            >
+              <Text style={[styles.aisText, showAis ? styles.aisTextOn : null]}>
+                {aisVessels.length > 0 ? `🚢 AIS (${aisVessels.length})` : '🚢 AIS'}
+              </Text>
+            </TouchableOpacity>
             {Platform.OS === 'web' ? (
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityState={{ selected: showBathymetry }}
+                style={[styles.aisButton, showBathymetry ? styles.marineButtonOn : null]}
+                onPress={() => setShowBathymetry((v) => !v)}
+              >
+                <Text style={[styles.aisText, showBathymetry ? styles.aisTextOn : null]}>
+                  🌊 Fondali
+                </Text>
+              </TouchableOpacity>
+            ) : null}
+            {Platform.OS === 'web' ? (
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityState={{ selected: showCurrents }}
+                style={[styles.aisButton, showCurrents ? styles.marineButtonOn : null]}
+                onPress={() => setShowCurrents((v) => !v)}
+              >
+                <Text style={[styles.aisText, showCurrents ? styles.aisTextOn : null]}>
+                  🌀 Correnti
+                </Text>
+              </TouchableOpacity>
+            ) : null}
+            {isV2Channel && showAis && aisVessels.length === 0 ? (
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityState={{ selected: demoAis }}
+                style={[styles.cadastralButton, demoAis ? styles.demoButtonOn : null]}
+                onPress={() => setDemoAis((v) => !v)}
+              >
+                <Text style={[styles.cadastralText, demoAis ? styles.cadastralTextOn : null]}>
+                  {demoAis ? 'Demo AIS: On' : 'Demo AIS'}
+                </Text>
+              </TouchableOpacity>
+            ) : null}
+            {isV2Channel && Platform.OS === 'web' ? (
               <TouchableOpacity
                 accessibilityRole="button"
                 accessibilityState={{ selected: showCadastral }}
@@ -271,6 +365,89 @@ export default function MapScreen() {
           </View>
           {cadastralError ? <Text style={styles.cadastralError}>{cadastralError}</Text> : null}
         </View>
+
+        {!selectedPoi && !selectedVessel && (showCurrents || showBathymetry) && marine ? (
+          <View style={styles.routeCard} pointerEvents="auto">
+            <Text style={styles.routeTitle}>
+              {showBathymetry && showCurrents
+                ? '🌊 Fondali, Correnti e Marea'
+                : showBathymetry
+                  ? '🌊 Fondali EMODnet e Mare'
+                  : '🌀 Correnti e Marea dal vivo'}
+            </Text>
+            <Text style={styles.vesselMeta}>
+              {[
+                marine.currentSpeedKn != null
+                  ? `Corrente: ${marine.currentSpeedKn.toLocaleString('it-IT', { maximumFractionDigits: 1 })} kn → ${marine.currentDirectionCardinal}`
+                  : null,
+                marine.tideRelativeCm != null
+                  ? `Marea: ${marine.tideRelativeCm >= 0 ? '+' : ''}${marine.tideRelativeCm} cm (${marine.tideTrend === 'rising' ? 'in salita ↑' : marine.tideTrend === 'falling' ? 'in discesa ↓' : 'stabile'})`
+                  : null,
+                marine.seaTempC != null
+                  ? `Acqua: ${marine.seaTempC.toLocaleString('it-IT', { maximumFractionDigits: 1 })}°C`
+                  : null,
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+            </Text>
+            {marine.nextHighTide || marine.nextLowTide ? (
+              <Text style={styles.routeText}>
+                {marine.nextHighTide ? `Alta marea ${marine.nextHighTide.timeLabel}` : ''}
+                {marine.nextHighTide && marine.nextLowTide ? ' · ' : ''}
+                {marine.nextLowTide ? `Bassa marea ${marine.nextLowTide.timeLabel}` : ''}
+              </Text>
+            ) : null}
+            <Text style={styles.marineCredit}>{marine.attribution}</Text>
+          </View>
+        ) : null}
+
+        {selectedVessel ? (
+          <View style={styles.routeCard} pointerEvents="auto">
+            <View style={styles.vesselHeaderRow}>
+              <Text style={styles.routeTitle}>
+                {VESSEL_CLASS_META[selectedVessel.vessel_class].glyph} {selectedVessel.name}
+              </Text>
+              {selectedVessel.is_line_ferry ? (
+                <Text style={styles.ferryBadge}>Linea Porto San Paolo - Tavolara</Text>
+              ) : null}
+            </View>
+            <Text style={styles.routeText}>
+              {VESSEL_CLASS_META[selectedVessel.vessel_class].label} ·{' '}
+              {ROUTE_DIRECTION_LABELS[selectedVessel.route_direction]}
+            </Text>
+            <Text style={styles.vesselMeta}>
+              {[
+                selectedVessel.sog_kn != null
+                  ? `Velocità: ${selectedVessel.sog_kn.toLocaleString('it-IT', { maximumFractionDigits: 1 })} nodi`
+                  : null,
+                selectedVessel.heading_deg != null
+                  ? `Rotta: ${Math.round(selectedVessel.heading_deg)}°`
+                  : selectedVessel.cog_deg != null
+                    ? `Rotta: ${Math.round(selectedVessel.cog_deg)}°`
+                    : null,
+                selectedVessel.distance_tavolara_m != null
+                  ? `Da Tavolara: ${formatDistanceM(selectedVessel.distance_tavolara_m)}`
+                  : null,
+                `MMSI: ${selectedVessel.mmsi}`,
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+            </Text>
+            {selectedVessel.is_demo ? (
+              <Text style={styles.demoNotice}>
+                Anteprima dimostrativa (non è un segnale AIS dal vivo).
+              </Text>
+            ) : null}
+            <View style={styles.routeActions}>
+              <TouchableOpacity onPress={() => navigation.navigate('Scene')}>
+                <Text style={styles.routePrimary}>Vedi nel modello 3D</Text>
+              </TouchableOpacity>
+              <TouchableOpacity onPress={() => setSelectedVessel(null)}>
+                <Text style={styles.routeClose}>Chiudi</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        ) : null}
 
         {selectedPoi ? (
           <View style={styles.routeCard} pointerEvents="auto">
@@ -313,7 +490,7 @@ export default function MapScreen() {
               >
                 <Text style={styles.routeClose}>Chiudi</Text>
               </TouchableOpacity>
-              {isEditor && source === 'supabase' ? (
+              {isV2Channel && isEditor && source === 'supabase' ? (
                 <TouchableOpacity
                   accessibilityRole="button"
                   onPress={() => navigation.navigate('PoiEditor', { poiId: selectedPoi.id })}
@@ -410,6 +587,65 @@ const styles = StyleSheet.create({
   },
   cadastralTextOn: {
     color: '#ffffff',
+  },
+  aisButton: {
+    marginLeft: 6,
+    paddingHorizontal: 12,
+    minHeight: 40,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#f0f0f0',
+  },
+  aisButtonOn: {
+    backgroundColor: '#b91c1c',
+  },
+  aisText: {
+    color: '#333',
+    fontWeight: '700',
+    fontSize: 13,
+  },
+  aisTextOn: {
+    color: '#ffffff',
+  },
+  demoButtonOn: {
+    backgroundColor: '#b45309',
+  },
+  marineButtonOn: {
+    backgroundColor: '#0e7490',
+  },
+  marineCredit: {
+    fontSize: 11,
+    color: '#64748b',
+  },
+  vesselHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginBottom: 4,
+  },
+  ferryBadge: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#991b1b',
+    backgroundColor: '#fee2e2',
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 99,
+    overflow: 'hidden',
+  },
+  vesselMeta: {
+    fontSize: 12,
+    color: '#475569',
+    marginBottom: 6,
+    fontWeight: '600',
+  },
+  demoNotice: {
+    fontSize: 11,
+    color: '#9a3412',
+    marginBottom: 6,
+    fontWeight: '600',
   },
   cadastralError: {
     marginTop: 8,

@@ -353,7 +353,34 @@ function sh(gl: WebGLRenderingContext, vs: string, fs: string): WebGLProgram {
 const lerp3 = (a: Vec3, b: Vec3, t: number): Vec3 => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 const sstep = (a: number, b: number, x: number): number => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
-export type SceneHandle = { setVisual: (v: Visual) => void; reset: () => void; dispose: () => void };
+export type SceneVessel = {
+  mmsi: string;
+  name: string;
+  vesselClass: 'line_ferry' | 'ferry' | 'sail' | 'motor' | 'fishing' | 'cargo' | 'other';
+  isLineFerry: boolean;
+  lat: number;
+  lon: number;
+  sogKn: number | null;
+  headingDeg: number | null;
+  routeDirection?: string;
+  isDemo?: boolean;
+};
+
+export type SceneMarine = {
+  showBathymetry: boolean;
+  showCurrents: boolean;
+  currentSpeedKn: number | null;
+  currentDirDeg: number | null;
+  tideRelativeCm: number | null;
+};
+
+export type SceneHandle = {
+  setVisual: (v: Visual) => void;
+  setVessels: (vessels: SceneVessel[], showLabels?: boolean) => void;
+  setMarine: (marine: SceneMarine) => void;
+  reset: () => void;
+  dispose: () => void;
+};
 
 type ShootingStar = {
   active: boolean;
@@ -463,6 +490,47 @@ export function createScene(canvas: HTMLCanvasElement, overlay: HTMLDivElement, 
   const planetPB = buf(planetV, gl.ARRAY_BUFFER, gl.DYNAMIC_DRAW);
   const planetCB = buf(planetC, gl.ARRAY_BUFFER, gl.DYNAMIC_DRAW);
 
+  // Imbarcazioni AIS 3D (scafo + cabina/vela + scia)
+  const MAX_VESSELS = 64;
+  const VERTS_PER_VESSEL = 60;
+  let vesselsList: SceneVessel[] = [];
+  let showVesselLabels = true;
+  const vesselP = new Float32Array(MAX_VESSELS * VERTS_PER_VESSEL * 3);
+  const vesselN = new Float32Array(MAX_VESSELS * VERTS_PER_VESSEL * 3);
+  const vesselC = new Float32Array(MAX_VESSELS * VERTS_PER_VESSEL * 3);
+  const vesselPB = buf(vesselP, gl.ARRAY_BUFFER, gl.DYNAMIC_DRAW);
+  const vesselNB = buf(vesselN, gl.ARRAY_BUFFER, gl.DYNAMIC_DRAW);
+  const vesselCB = buf(vesselC, gl.ARRAY_BUFFER, gl.DYNAMIC_DRAW);
+
+  const wakeV = new Float32Array(MAX_VESSELS * 12 * 3);
+  const wakeC = new Float32Array(MAX_VESSELS * 12 * 4);
+  const wakePB = buf(wakeV, gl.ARRAY_BUFFER, gl.DYNAMIC_DRAW);
+  const wakeCB = buf(wakeC, gl.ARRAY_BUFFER, gl.DYNAMIC_DRAW);
+
+  // Correnti marine 3D (nastri turchesi che seguono la direzione reale della corrente)
+  let marineState: SceneMarine = {
+    showBathymetry: false,
+    showCurrents: false,
+    currentSpeedKn: null,
+    currentDirDeg: null,
+    tideRelativeCm: null,
+  };
+  const NCUR = 260;
+  const curPart = new Float32Array(NCUR * 4);
+  const spawnCur = (k: number): void => {
+    for (let t = 0; t < 20; t++) {
+      const x = (rnd() * 2 - 1) * 15, z = (rnd() * 2 - 1) * 15;
+      if (!isLand(x, z)) { curPart[k * 4] = x; curPart[k * 4 + 1] = z; break; }
+    }
+    curPart[k * 4 + 2] = 0;
+    curPart[k * 4 + 3] = 3.5 + rnd() * 4.5;
+  };
+  for (let k = 0; k < NCUR; k++) { spawnCur(k); curPart[k * 4 + 2] = rnd() * curPart[k * 4 + 3]; }
+  const curV = new Float32Array(NCUR * 6 * 3);
+  const curC = new Float32Array(NCUR * 6 * 4);
+  const curPB = buf(curV, gl.ARRAY_BUFFER, gl.DYNAMIC_DRAW);
+  const curCB = buf(curC, gl.ARRAY_BUFFER, gl.DYNAMIC_DRAW);
+
   const spawnMeteor = (m: ShootingStar, rad: Vec3): void => {
     // Parte vicino al radiante e sfreccia verso l'orizzonte
     const rx = rad[0] + (rnd() * 2 - 1) * 0.65;
@@ -524,6 +592,10 @@ export function createScene(canvas: HTMLCanvasElement, overlay: HTMLDivElement, 
   const astroStyle = 'color:#fef08a;background:rgba(10,16,32,.55);padding:2px 7px;border-radius:10px;border:1px solid rgba(254,240,138,.35);font:600 11px system-ui,sans-serif;text-shadow:0 1px 2px rgba(0,0,0,.85);';
   const moonTagEl = mk('', astroStyle);
   const planetTagEls: HTMLDivElement[] = Array.from({ length: MAX_PLANETS }, () => mk('', astroStyle));
+
+  // Etichette AIS 3D dinamiche (traghetti di linea + barche nel raggio di Tavolara)
+  const vesselTagBase = 'padding:2px 7px;border-radius:10px;font:700 11px system-ui,sans-serif;box-shadow:0 1px 4px rgba(0,0,0,.45);display:none;';
+  const vesselTagEls: HTMLDivElement[] = Array.from({ length: MAX_VESSELS }, () => mk('', vesselTagBase));
 
   const compass = mk('N', 'left:auto;right:10px;top:10px;width:34px;height:34px;border-radius:50%;background:rgba(0,0,0,.35);color:#fff;font:700 13px/34px system-ui,sans-serif;text-align:center;');
   mk('Esagerazione verticale 1,5×', 'left:10px;top:auto;bottom:8px;color:rgba(255,255,255,.9);font:500 11px system-ui,sans-serif;text-shadow:0 1px 2px rgba(0,0,0,.7);');
@@ -701,12 +773,216 @@ export function createScene(canvas: HTMLCanvasElement, overlay: HTMLDivElement, 
     gl.useProgram(pS); fogU(pS); attr(pS, 'aP', seaB, 2);
     const wr = ((V.windDir + 180) * Math.PI) / 180; const wv: [number, number] = [Math.sin(wr), -Math.cos(wr)];
     gl.uniform1f(U(pS, 'uT'), T); gl.uniform1f(U(pS, 'uWave'), V.wave); gl.uniform1f(U(pS, 'uChop'), V.chop); gl.uniform2fv(U(pS, 'uWind'), wv);
-    const deep = lerp3(lerp3([0.02, 0.05, 0.1], [0.04, 0.24, 0.42], day), [0.16, 0.24 * (0.4 + 0.6 * day), 0.3 * (0.4 + 0.6 * day)], oc * 0.6);
-    const shal = lerp3(lerp3([0.04, 0.1, 0.14], [0.16, 0.62, 0.66], day), [0.3, 0.42, 0.44].map((c) => c * (0.4 + 0.6 * day)) as Vec3, oc * 0.55);
+    const deepBase = lerp3(lerp3([0.02, 0.05, 0.1], [0.04, 0.24, 0.42], day), [0.16, 0.24 * (0.4 + 0.6 * day), 0.3 * (0.4 + 0.6 * day)], oc * 0.6);
+    const shalBase = lerp3(lerp3([0.04, 0.1, 0.14], [0.16, 0.62, 0.66], day), [0.3, 0.42, 0.44].map((c) => c * (0.4 + 0.6 * day)) as Vec3, oc * 0.55);
+    const deep = marineState.showBathymetry ? lerp3(deepBase, [0.02, 0.12, 0.34], 0.65) : deepBase;
+    const shal = marineState.showBathymetry ? lerp3(shalBase, [0.14, 0.88, 0.82], 0.72) : shalBase;
     gl.uniform3fv(U(pS, 'uDeep'), deep); gl.uniform3fv(U(pS, 'uShal'), shal); gl.uniform3fv(U(pS, 'uSkyR'), lerp3(hor, zen, 0.4)); gl.uniform3fv(U(pS, 'uSun'), lightDir); gl.uniform3fv(U(pS, 'uSunCol'), lightCol);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex); gl.uniform1i(U(pS, 'uCoast'), 0); gl.uniform4f(U(pS, 'uBB'), bbx0, bbz0, bbw, bbh);
     gl.drawArrays(gl.TRIANGLES, 0, 6);
+
+    // imbarcazioni AIS 3D (scafo illuminato + cabina o vela)
+    const vCount = Math.min(MAX_VESSELS, vesselsList.length);
+    let vesselVertCount = 0;
+    let wakeVertCount = 0;
+    if (vCount > 0) {
+      const pushTri = (a: Vec3, b: Vec3, c: Vec3, col: Vec3): void => {
+        if (vesselVertCount + 3 > MAX_VESSELS * VERTS_PER_VESSEL) return;
+        const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
+        const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+        let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+        const nl = Math.hypot(nx, ny, nz) || 1;
+        nx /= nl; ny /= nl; nz /= nl;
+        const pts: Vec3[] = [a, b, c];
+        for (const p of pts) {
+          const i = vesselVertCount * 3;
+          vesselP[i] = p[0]; vesselP[i + 1] = p[1]; vesselP[i + 2] = p[2];
+          vesselN[i] = nx; vesselN[i + 1] = ny; vesselN[i + 2] = nz;
+          vesselC[i] = col[0]; vesselC[i + 1] = col[1]; vesselC[i + 2] = col[2];
+          vesselVertCount++;
+        }
+      };
+
+      for (let k = 0; k < vCount; k++) {
+        const vs = vesselsList[k];
+        const [bx, bz] = toXZ(vs.lon, vs.lat);
+        const hdgRad = ((vs.headingDeg ?? 65) * Math.PI) / 180;
+        const fx = Math.sin(hdgRad), fz = -Math.cos(hdgRad);
+        const rx = Math.cos(hdgRad), rz = Math.sin(hdgRad);
+        const sc = (vs.isLineFerry ? 0.145 : vs.vesselClass === 'ferry' || vs.vesselClass === 'cargo' ? 0.13 : 0.095) * (0.68 + cam.dist * 0.032);
+        const bob = Math.sin(T * 2.4 + k * 1.3) * 0.004 * (0.5 + V.wave);
+        const y0 = 0.012 + bob;
+
+        const pt = (fwd: number, right: number, up: number): Vec3 => [
+          bx + (fx * fwd + rx * right) * sc,
+          y0 + up * sc,
+          bz + (fz * fwd + rz * right) * sc,
+        ];
+
+        const hullCol: Vec3 = vs.isLineFerry
+          ? [0.88, 0.18, 0.16]
+          : vs.vesselClass === 'sail'
+            ? [0.16, 0.45, 0.78]
+            : vs.vesselClass === 'ferry'
+              ? [0.9, 0.42, 0.1]
+              : [0.94, 0.96, 0.98];
+        const topCol: Vec3 = vs.isLineFerry
+          ? [0.99, 0.97, 0.92]
+          : vs.vesselClass === 'sail'
+            ? [0.98, 0.99, 1.0]
+            : [0.12, 0.52, 0.56];
+
+        // Scafo: prua appuntita + fianchi + poppa
+        const bowT = pt(1.55, 0, 0.36);
+        const bowB = pt(1.35, 0, 0.0);
+        const midLT = pt(0.2, -0.52, 0.32);
+        const midRT = pt(0.2, 0.52, 0.32);
+        const stLT = pt(-1.25, -0.46, 0.28);
+        const stRT = pt(-1.25, 0.46, 0.28);
+        const stLB = pt(-1.18, -0.36, 0.0);
+        const stRB = pt(-1.18, 0.36, 0.0);
+
+        // Ponte superiore
+        pushTri(bowT, midRT, midLT, topCol);
+        pushTri(midLT, midRT, stRT, topCol);
+        pushTri(midLT, stRT, stLT, topCol);
+        // Fianchi scafo
+        pushTri(bowT, bowB, midRT, hullCol);
+        pushTri(midRT, bowB, stRB, hullCol);
+        pushTri(midRT, stRB, stRT, hullCol);
+        pushTri(bowT, midLT, bowB, hullCol);
+        pushTri(midLT, stLB, bowB, hullCol);
+        pushTri(midLT, stLT, stLB, hullCol);
+        // Poppa
+        pushTri(stLT, stRT, stRB, hullCol);
+        pushTri(stLT, stRB, stLB, hullCol);
+
+        if (vs.vesselClass === 'sail') {
+          // Vela triangolare alta (doppia faccia)
+          const mastTop = pt(0.15, 0, 2.25);
+          const sailFore = pt(0.95, 0.02, 0.42);
+          const sailAft = pt(-0.85, 0.14, 0.45);
+          pushTri(mastTop, sailFore, sailAft, [0.99, 0.99, 1.0]);
+          pushTri(mastTop, sailAft, sailFore, [0.92, 0.94, 0.97]);
+        } else {
+          // Cabina / plancia passeggeri
+          const cCol: Vec3 = vs.isLineFerry ? [0.99, 0.82, 0.28] : topCol;
+          const cFL = pt(0.55, -0.34, 0.32), cFR = pt(0.55, 0.34, 0.32);
+          const cAL = pt(-0.85, -0.34, 0.32), cAR = pt(-0.85, 0.34, 0.32);
+          const tFL = pt(0.42, -0.28, vs.isLineFerry ? 0.82 : 0.66);
+          const tFR = pt(0.42, 0.28, vs.isLineFerry ? 0.82 : 0.66);
+          const tAL = pt(-0.8, -0.28, vs.isLineFerry ? 0.82 : 0.66);
+          const tAR = pt(-0.8, 0.28, vs.isLineFerry ? 0.82 : 0.66);
+          pushTri(tFL, tFR, tAR, cCol);
+          pushTri(tFL, tAR, tAL, cCol);
+          pushTri(cFL, cFR, tFR, topCol);
+          pushTri(cFL, tFR, tFL, topCol);
+          pushTri(cFR, cAR, tAR, topCol);
+          pushTri(cFR, tAR, tFR, topCol);
+          pushTri(cAL, tAL, tFL, topCol);
+          pushTri(cAL, tFL, cFL, topCol);
+        }
+
+        // Scia bianca animata per barche in movimento
+        const speed = vs.sogKn ?? 0;
+        if (speed > 1.2) {
+          const wLen = Math.min(2.6, 0.35 + speed * 0.14) * (0.65 + cam.dist * 0.025);
+          const wSpread = sc * 1.15;
+          const sternX = bx - fx * sc * 1.2, sternZ = bz - fz * sc * 1.2;
+          const tailX = sternX - fx * wLen, tailZ = sternZ - fz * wLen;
+          const yW = 0.018;
+          const wa = Math.min(0.75, 0.25 + speed * 0.035) * (0.4 + 0.6 * day);
+          const addWakeQuad = (side: number): void => {
+            const p0: Vec3 = [sternX + rx * side * sc * 0.25, yW, sternZ + rz * side * sc * 0.25];
+            const p1: Vec3 = [sternX, yW, sternZ];
+            const p2: Vec3 = [tailX + rx * side * wSpread, yW, tailZ + rz * side * wSpread];
+            const p3: Vec3 = [tailX + rx * side * wSpread * 0.35, yW, tailZ + rz * side * wSpread * 0.35];
+            const verts: [Vec3, number][] = [
+              [p0, wa], [p1, wa * 0.7], [p2, 0],
+              [p1, wa * 0.7], [p3, 0], [p2, 0],
+            ];
+            for (const [vp3, al] of verts) {
+              const wi = wakeVertCount * 3;
+              const ci = wakeVertCount * 4;
+              wakeV[wi] = vp3[0]; wakeV[wi + 1] = vp3[1]; wakeV[wi + 2] = vp3[2];
+              wakeC[ci] = 0.94; wakeC[ci + 1] = 0.98; wakeC[ci + 2] = 1.0; wakeC[ci + 3] = al;
+              wakeVertCount++;
+            }
+          };
+          addWakeQuad(1);
+          addWakeQuad(-1);
+        }
+      }
+
+      if (vesselVertCount > 0) {
+        gl.disable(gl.BLEND);
+        gl.useProgram(pT); fogU(pT);
+        gl.uniform3fv(U(pT, 'uSun'), lightDir);
+        gl.uniform3fv(U(pT, 'uSunCol'), lightCol);
+        gl.uniform3fv(U(pT, 'uAmb'), [Math.max(0.32, amb[0]), Math.max(0.34, amb[1]), Math.max(0.38, amb[2])]);
+        gl.uniform1f(U(pT, 'uWet'), 0);
+        gl.bindBuffer(gl.ARRAY_BUFFER, vesselPB); gl.bufferSubData(gl.ARRAY_BUFFER, 0, vesselP);
+        gl.bindBuffer(gl.ARRAY_BUFFER, vesselNB); gl.bufferSubData(gl.ARRAY_BUFFER, 0, vesselN);
+        gl.bindBuffer(gl.ARRAY_BUFFER, vesselCB); gl.bufferSubData(gl.ARRAY_BUFFER, 0, vesselC);
+        attr(pT, 'aP', vesselPB, 3); attr(pT, 'aN', vesselNB, 3); attr(pT, 'aC', vesselCB, 3);
+        gl.drawArrays(gl.TRIANGLES, 0, vesselVertCount);
+        for (const n of ['aN', 'aC']) { const l = gl.getAttribLocation(pT, n); if (l >= 0) gl.disableVertexAttribArray(l); }
+        gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      }
+    }
+
     gl.depthMask(false);
+
+    // scie barche AIS
+    if (wakeVertCount > 0) {
+      gl.useProgram(pP); fogU(pP);
+      gl.bindBuffer(gl.ARRAY_BUFFER, wakePB); gl.bufferSubData(gl.ARRAY_BUFFER, 0, wakeV);
+      gl.bindBuffer(gl.ARRAY_BUFFER, wakeCB); gl.bufferSubData(gl.ARRAY_BUFFER, 0, wakeC);
+      attr(pP, 'aP', wakePB, 3); attr(pP, 'aC', wakeCB, 4);
+      gl.drawArrays(gl.TRIANGLES, 0, wakeVertCount);
+    }
+
+    // correnti marine 3D animate (flusso turchese nella direzione della corrente)
+    if (marineState.showCurrents) {
+      const cDeg = marineState.currentDirDeg ?? 0;
+      const cRad = (cDeg * Math.PI) / 180;
+      const cdx = Math.sin(cRad), cdz = -Math.cos(cRad);
+      const cpx = -cdz, cpz = cdx;
+      const cSpd = Math.max(0.16, (marineState.currentSpeedKn ?? 0.3) * 0.65);
+      const cTrail = 0.45 + Math.min(0.9, (marineState.currentSpeedKn ?? 0.3) * 0.45);
+      const cWid = 0.045 + cam.dist * 0.0012;
+      for (let k = 0; k < NCUR; k++) {
+        let x = curPart[k * 4], z = curPart[k * 4 + 1];
+        let life = curPart[k * 4 + 2] + dt;
+        const ml = curPart[k * 4 + 3];
+        x += cdx * cSpd * dt; z += cdz * cSpd * dt;
+        if (life > ml || Math.abs(x) > 15 || Math.abs(z) > 15 || isLand(x, z)) {
+          spawnCur(k); x = curPart[k * 4]; z = curPart[k * 4 + 1]; life = 0;
+        }
+        curPart[k * 4] = x; curPart[k * 4 + 1] = z; curPart[k * 4 + 2] = life;
+        const a = 0.72 * Math.min(1, life * 1.8) * Math.min(1, (ml - life) * 1.4);
+        const hx = x, hz = z, tx = x - cdx * cTrail, tz = z - cdz * cTrail, y = 0.024;
+        const q = [
+          hx + cpx * cWid * 0.35, hz + cpz * cWid * 0.35,
+          hx - cpx * cWid * 0.35, hz - cpz * cWid * 0.35,
+          tx + cpx * cWid * 0.65, tz + cpz * cWid * 0.65,
+          tx - cpx * cWid * 0.65, tz - cpz * cWid * 0.65,
+        ];
+        const ord = [0, 1, 2, 2, 1, 3];
+        for (let e = 0; e < 6; e++) {
+          const o = ord[e];
+          const vi = (k * 6 + e) * 3;
+          const ci = (k * 6 + e) * 4;
+          curV[vi] = q[o * 2]; curV[vi + 1] = y; curV[vi + 2] = q[o * 2 + 1];
+          curC[ci] = 0.14; curC[ci + 1] = 0.92; curC[ci + 2] = 0.98; curC[ci + 3] = o < 2 ? a : 0;
+        }
+      }
+      gl.useProgram(pP); fogU(pP);
+      gl.bindBuffer(gl.ARRAY_BUFFER, curPB); gl.bufferSubData(gl.ARRAY_BUFFER, 0, curV);
+      gl.bindBuffer(gl.ARRAY_BUFFER, curCB); gl.bufferSubData(gl.ARRAY_BUFFER, 0, curC);
+      attr(pP, 'aP', curPB, 3); attr(pP, 'aC', curCB, 4);
+      gl.drawArrays(gl.TRIANGLES, 0, NCUR * 6);
+    }
 
     // vento
     const spd = V.windKn * 0.07 + 0.05; const vx = wv[0] * spd, vz = wv[1] * spd; const trail = 0.3 + Math.min(0.8, V.windKn * 0.03);
@@ -810,10 +1086,45 @@ export function createScene(canvas: HTMLCanvasElement, overlay: HTMLDivElement, 
         Boolean(pl) && showLabels && starVis > 0.15
       );
     }
+
+    // etichette barche e traghetti AIS in 3D
+    for (let k = 0; k < MAX_VESSELS; k++) {
+      const elDiv = vesselTagEls[k];
+      const vs = k < vCount ? vesselsList[k] : null;
+      if (!vs || !showVesselLabels) {
+        elDiv.style.display = 'none';
+        continue;
+      }
+      const [vx3, vz3] = toXZ(vs.lon, vs.lat);
+      const vy3 = vs.isLineFerry ? 0.24 : 0.18;
+      const cx = vp[0] * vx3 + vp[4] * vy3 + vp[8] * vz3 + vp[12];
+      const cy = vp[1] * vx3 + vp[5] * vy3 + vp[9] * vz3 + vp[13];
+      const cww = vp[3] * vx3 + vp[7] * vy3 + vp[11] * vz3 + vp[15];
+      if (cww <= 0.01) { elDiv.style.display = 'none'; continue; }
+      const sx = (cx / cww * 0.5 + 0.5) * cw, sy = (1 - (cy / cww * 0.5 + 0.5)) * ch;
+      if (sx < 10 || sx > cw - 10 || sy < 44 || sy > ch - 52) { elDiv.style.display = 'none'; continue; }
+
+      const icon = vs.isLineFerry ? '🚢' : vs.vesselClass === 'sail' ? '⛵' : '🚤';
+      const spdTxt = vs.sogKn != null ? ` · ${vs.sogKn.toFixed(0)} kn` : '';
+      elDiv.textContent = `${icon} ${vs.name}${spdTxt}`;
+      elDiv.style.background = vs.isLineFerry ? 'rgba(185,28,28,.92)' : 'rgba(15,23,42,.76)';
+      elDiv.style.color = '#ffffff';
+      elDiv.style.border = vs.isLineFerry ? '1px solid #fde68a' : '1px solid rgba(148,163,184,.5)';
+      elDiv.style.display = 'block';
+      elDiv.style.opacity = '0.96';
+      elDiv.style.transform = 'translate(' + sx.toFixed(1) + 'px,' + sy.toFixed(1) + 'px) translate(-50%,-135%)';
+    }
   };
   raf = requestAnimationFrame(frame);
   return {
     setVisual: (v: Visual) => { V = v; },
+    setVessels: (vessels: SceneVessel[], labels = true) => {
+      vesselsList = vessels.slice(0, MAX_VESSELS);
+      showVesselLabels = labels;
+    },
+    setMarine: (marine: SceneMarine) => {
+      marineState = marine;
+    },
     reset: () => { Object.assign(cam, home); },
     dispose: () => { alive = false; cancelAnimationFrame(raf); canvas.removeEventListener('pointerdown', onDown); canvas.removeEventListener('pointermove', onMove); canvas.removeEventListener('pointerup', onUp); canvas.removeEventListener('pointercancel', onUp); canvas.removeEventListener('wheel', onWheel); while (overlay.firstChild) overlay.removeChild(overlay.firstChild); },
   };

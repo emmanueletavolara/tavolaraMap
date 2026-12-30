@@ -15,6 +15,7 @@ import { MaterialIcons } from '@expo/vector-icons';
 import { NavigationProp, useFocusEffect, useNavigation } from '@react-navigation/native';
 import PoiAreaEditorMap from '../components/PoiAreaEditorMap';
 import { CATEGORY_ICONS } from '../constants/categories';
+import { isV2Channel } from '../config/env';
 import {
   MEMORY_CERTAINTY_META,
   MEMORY_CERTAINTY_ORDER,
@@ -351,7 +352,7 @@ export default function MemoryMapScreen() {
       <View style={styles.card}>
         <View style={styles.cardHeader}>
           <Text style={styles.sectionTitle}>1. Dove eri in quella foto o ricordo?</Text>
-          {Platform.OS === 'web' ? (
+          {isV2Channel && Platform.OS === 'web' ? (
             <TouchableOpacity
               style={[styles.smallBtn, showCadastral ? styles.cadastralOn : null]}
               onPress={toggleCadastral}

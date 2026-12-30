@@ -55,7 +55,7 @@ export default function PoiDetailScreen() {
     setIsEditor(editorAllowed);
 
     const [poisResult, relationsResult, reading] = await Promise.all([
-      loadPois({ includeDrafts: editorAllowed || isV2Channel }),
+      loadPois({ includeDrafts: isV2Channel }),
       loadPoiRelations(poiId),
       loadAmpReading().catch(() => null),
     ]);
@@ -229,7 +229,7 @@ export default function PoiDetailScreen() {
 
         {poi.description ? <Text style={styles.bodyText}>{poi.description}</Text> : null}
 
-        {isEditor ? (
+        {isV2Channel && isEditor ? (
           <View style={styles.editorRow}>
             {completeness ? <PoiCompletenessBar completeness={completeness} compact /> : null}
             <TouchableOpacity

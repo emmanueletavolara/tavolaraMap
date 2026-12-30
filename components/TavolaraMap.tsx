@@ -2,6 +2,7 @@ import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import MapView, { Marker, Polygon, Polyline } from 'react-native-maps';
 import { CATEGORY_ICONS } from '../constants/categories';
+import { FERRY_ROUTE_CORRIDOR, VESSEL_CLASS_META } from '../data/ais';
 import { TavolaraMapProps } from '../types/map';
 import { geometryToOuterRings } from '../utils/geometry';
 import { INITIAL_REGION, ROUTE_STYLE } from '../utils/LocationFilter';
@@ -11,6 +12,9 @@ export default function TavolaraMap({
   showUserLocation,
   route,
   onSelectPoi,
+  vessels = [],
+  showAis = false,
+  onSelectVessel,
 }: TavolaraMapProps) {
   return (
     <View style={styles.fill}>
@@ -48,6 +52,27 @@ export default function TavolaraMap({
             <Text style={styles.marker}>{CATEGORY_ICONS[poi.category]}</Text>
           </Marker>
         ))}
+        {showAis ? (
+          <Polyline
+            coordinates={FERRY_ROUTE_CORRIDOR}
+            strokeColor="#dc2626"
+            strokeWidth={2.5}
+            lineDashPattern={[8, 6]}
+          />
+        ) : null}
+        {showAis
+          ? vessels.map((vessel) => (
+              <Marker
+                key={`ais-${vessel.mmsi}`}
+                coordinate={{ latitude: vessel.latitude, longitude: vessel.longitude }}
+                title={vessel.name}
+                description={VESSEL_CLASS_META[vessel.vessel_class].label}
+                onPress={() => onSelectVessel?.(vessel)}
+              >
+                <Text style={styles.marker}>{VESSEL_CLASS_META[vessel.vessel_class].glyph}</Text>
+              </Marker>
+            ))
+          : null}
         {route.length > 1 ? (
           <Polyline
             coordinates={route}
