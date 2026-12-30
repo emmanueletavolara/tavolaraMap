@@ -8,9 +8,12 @@ import { useAuth } from '../contexts/AuthContext';
 import AuthScreen from '../screens/AuthScreen';
 import ExploreScreen from '../screens/ExploreScreen';
 import MapScreen from '../screens/MapScreen';
+import MemoryMapScreen from '../screens/MemoryMapScreen';
+import PoiDetailScreen from '../screens/PoiDetailScreen';
 import PoiEditorScreen from '../screens/PoiEditorScreen';
 import ProfileScreen from '../screens/ProfileScreen';
 import SceneScreen from '../screens/SceneScreen';
+import TavolaraHomeScreen from '../screens/TavolaraHomeScreen';
 import WeatherScreen from '../screens/WeatherScreen';
 import WebcamScreen from '../screens/WebcamScreen';
 import { MainTabParamList, RootStackParamList } from '../types/navigation';
@@ -60,12 +63,23 @@ function HomeTabs() {
 
   return (
     <BottomTab.Navigator
-      initialRouteName="Map"
+      initialRouteName="Explore"
       screenOptions={{
         headerShown: true,
         tabBarActiveTintColor: '#0066cc',
       }}
     >
+      <BottomTab.Screen
+        name="Explore"
+        component={TavolaraHomeScreen}
+        options={{
+          title: 'Tavolara',
+          tabBarLabel: 'Tavolara',
+          tabBarIcon: ({ color, size }) => (
+            <MaterialIcons name="explore" color={color} size={size} />
+          ),
+        }}
+      />
       <BottomTab.Screen
         name="Map"
         component={MapScreen}
@@ -73,17 +87,6 @@ function HomeTabs() {
           title: 'Mappa',
           tabBarLabel: 'Mappa',
           tabBarIcon: ({ color, size }) => <MaterialIcons name="map" color={color} size={size} />,
-        }}
-      />
-      <BottomTab.Screen
-        name="Explore"
-        component={ExploreScreen}
-        options={{
-          title: 'Esplora',
-          tabBarLabel: 'Esplora',
-          tabBarIcon: ({ color, size }) => (
-            <MaterialIcons name="explore" color={color} size={size} />
-          ),
         }}
       />
       <BottomTab.Screen
@@ -147,6 +150,21 @@ export default function Navigation() {
           name="PoiEditor"
           component={PoiEditorScreen}
           options={{ title: 'Gestisci POI' }}
+        />
+        <Stack.Screen
+          name="PoiDetail"
+          component={PoiDetailScreen}
+          options={{ title: 'Scheda luogo' }}
+        />
+        <Stack.Screen
+          name="MemoryMap"
+          component={MemoryMapScreen}
+          options={{ title: 'Mappa dei miei ricordi' }}
+        />
+        <Stack.Screen
+          name="ExploreCatalog"
+          component={ExploreScreen}
+          options={{ title: 'Tutti i luoghi' }}
         />
       </Stack.Navigator>
     </NavigationContainer>

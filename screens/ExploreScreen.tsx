@@ -9,20 +9,27 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { useFocusEffect } from '@react-navigation/native';
+import { NavigationProp, useFocusEffect, useNavigation } from '@react-navigation/native';
 import CategoryFilters from '../components/CategoryFilters';
 import IdentityBadges from '../components/IdentityBadges';
 import SampleDataNotice from '../components/SampleDataNotice';
-import { isSupabaseConfigured } from '../config/env';
+import V2ScenarioSimulator from '../components/V2ScenarioSimulator';
+import { isSupabaseConfigured, isV2Channel } from '../config/env';
 import { CATEGORY_ICONS, CATEGORY_NAMES, POI_CATEGORIES } from '../constants/categories';
-import { loadIdentities, loadPois, PoiSource } from '../data/pois';
+import { POI_STATUS_META, TERRAIN_LABEL_BY_SLUG, WIND_NAME_BY_CODE } from '../constants/poiRich';
+import { useAuth } from '../contexts/AuthContext';
+import { checkIsPoiEditor, loadIdentities, loadPois, PoiSource } from '../data/pois';
+import { MainTabParamList, RootStackParamList } from '../types/navigation';
 import { POI, POICategory, PoiIdentity } from '../types/poi';
 import { formatAreaM2 } from '../utils/geometry';
 
 export default function ExploreScreen() {
+  const navigation = useNavigation<NavigationProp<RootStackParamList & MainTabParamList>>();
+  const { user } = useAuth();
   const [pois, setPois] = useState<POI[]>([]);
   const [identities, setIdentities] = useState<PoiIdentity[]>([]);
   const [source, setSource] = useState<PoiSource>('sample');
+  const [isEditor, setIsEditor] = useState(false);
   const [loading, setLoading] = useState(true);
   const [selectedCategories, setSelectedCategories] = useState<Set<POICategory>>(
     () => new Set(POI_CATEGORIES)
@@ -31,12 +38,17 @@ export default function ExploreScreen() {
 
   const refresh = useCallback(async () => {
     setLoading(true);
-    const [poisResult, identitiesResult] = await Promise.all([loadPois(), loadIdentities()]);
+    const editorAllowed = user ? await checkIsPoiEditor() : false;
+    setIsEditor(editorAllowed);
+    const [poisResult, identitiesResult] = await Promise.all([
+      loadPois({ includeDrafts: isV2Channel }),
+      loadIdentities(),
+    ]);
     setPois(poisResult.pois);
     setSource(poisResult.source);
     setIdentities(identitiesResult.identities);
     setLoading(false);
-  }, []);
+  }, [user]);
 
   useFocusEffect(
     useCallback(() => {
@@ -127,6 +139,12 @@ export default function ExploreScreen() {
       <SampleDataNotice
         mode={source === 'supabase' ? 'hidden' : isSupabaseConfigured ? 'empty' : 'offline'}
       />
+      {isV2Channel ? (
+        <V2ScenarioSimulator
+          canPersistToDb={isEditor && isSupabaseConfigured}
+          onOpenMemoryMap={() => navigation.navigate('MemoryMap')}
+        />
+      ) : null}
       {loading && pois.length === 0 ? (
         <View style={styles.centered}>
           <ActivityIndicator size="large" color="#0066cc" accessibilityLabel="Caricamento" />
@@ -145,36 +163,61 @@ export default function ExploreScreen() {
           }
           renderItem={({ item }) => {
             const imageUrl = item.images_urls[0];
+            const statusMeta = POI_STATUS_META[item.status];
+            const sheltered = item.weather_profile.sheltered_from ?? [];
             return (
-              <View style={styles.poiCard}>
+              <TouchableOpacity
+                style={styles.poiCard}
+                activeOpacity={0.85}
+                onPress={() =>
+                  navigation.navigate('PoiDetail', { poiId: item.id, initialPoi: item })
+                }
+                accessibilityRole="button"
+              >
                 {imageUrl ? <Image source={{ uri: imageUrl }} style={styles.poiImage} /> : null}
                 <View style={styles.poiContent}>
-                  <Text style={styles.poiTitle}>{item.name}</Text>
+                  <View style={styles.cardTitleRow}>
+                    <Text style={styles.poiTitle}>{item.name}</Text>
+                    {item.status !== 'published' ? (
+                      <View style={[styles.statusBadge, { backgroundColor: statusMeta.bg }]}>
+                        <Text style={[styles.statusBadgeText, { color: statusMeta.color }]}>
+                          {statusMeta.label}
+                        </Text>
+                      </View>
+                    ) : null}
+                  </View>
                   <Text style={styles.poiCategory}>
                     {CATEGORY_ICONS[item.category]} {CATEGORY_NAMES[item.category]}
+                    {item.elevation_m != null ? ` · ${Math.round(item.elevation_m)} m` : ''}
                   </Text>
                   <IdentityBadges identities={item.identities} />
                   {item.area_m2 ? (
                     <Text style={styles.areaInfo}>Area mappata: {formatAreaM2(item.area_m2)}</Text>
                   ) : null}
                   <Text style={styles.poiDescription}>{item.description}</Text>
+                  {item.terrain_types.length > 0 ? (
+                    <Text style={styles.poiInfo}>
+                      Terreno:{' '}
+                      {item.terrain_types
+                        .slice(0, 3)
+                        .map((slug) => TERRAIN_LABEL_BY_SLUG[slug] ?? slug)
+                        .join(', ')}
+                    </Text>
+                  ) : null}
+                  {sheltered.length > 0 ? (
+                    <Text style={styles.poiInfo}>
+                      Riparato da: {sheltered.map((w) => WIND_NAME_BY_CODE[w]).join(', ')}
+                    </Text>
+                  ) : null}
                   {item.opening_hours ? (
                     <Text style={styles.poiInfo}>Orari: {item.opening_hours}</Text>
-                  ) : null}
-                  {item.price_info ? (
-                    <Text style={styles.poiInfo}>Prezzi: {item.price_info}</Text>
-                  ) : null}
-                  {item.booking_required ? (
-                    <Text style={styles.poiInfo}>Prenotazione necessaria</Text>
-                  ) : null}
-                  {item.contact_info ? (
-                    <Text style={styles.poiInfo}>Contatto: {item.contact_info}</Text>
                   ) : null}
                   {item.accessibility_info ? (
                     <Text style={styles.poiInfo}>Accesso: {item.accessibility_info}</Text>
                   ) : null}
+                  <Text style={styles.openDetailLink}>Apri scheda completa →</Text>
                 </View>
-              </View>
+              </TouchableOpacity>
             );
           }}
         />
@@ -251,6 +294,28 @@ const styles = StyleSheet.create({
     fontSize: 18,
     fontWeight: 'bold',
     marginBottom: 5,
+    flex: 1,
+  },
+  cardTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  statusBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 99,
+  },
+  statusBadgeText: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  openDetailLink: {
+    marginTop: 8,
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#0066cc',
   },
   poiCategory: {
     fontSize: 14,

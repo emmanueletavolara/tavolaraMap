@@ -1,5 +1,7 @@
 import { CadastralCollection } from '../data/cadastral';
-import { PoiAreaGeometry, POICategory, PoiIdentity } from './poi';
+import { MarineSnapshot } from '../data/marine';
+import { AisVessel } from './ais';
+import { PoiAreaGeometry, POICategory, PoiIdentity, PoiStatus } from './poi';
 
 export type MapCoordinate = {
   latitude: number;
@@ -11,6 +13,7 @@ export type MapPoi = {
   name: string;
   description: string;
   category: POICategory;
+  status?: PoiStatus;
   latitude: number;
   longitude: number;
   identities?: PoiIdentity[];
@@ -28,6 +31,12 @@ export type TavolaraMapProps = {
   viewportHeight?: number;
   cadastral?: CadastralCollection | null;
   showCadastral?: boolean;
+  vessels?: AisVessel[];
+  showAis?: boolean;
+  onSelectVessel?: (vessel: AisVessel) => void;
+  showBathymetry?: boolean;
+  showCurrents?: boolean;
+  marine?: MarineSnapshot | null;
 };
 
 export type PoiEditorMode = 'point' | 'area';

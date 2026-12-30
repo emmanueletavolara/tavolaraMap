@@ -148,6 +148,36 @@ export function formatAreaM2(areaM2: number | null | undefined): string {
   return `${Math.round(areaM2).toLocaleString('it-IT')} m²`;
 }
 
+/** Calcola la distanza in linea d'aria (formula di Haversine) in metri tra due coordinate WGS84. */
+export function haversineDistanceM(a: MapCoordinate, b: MapCoordinate): number {
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const dLat = toRad(b.latitude - a.latitude);
+  const dLon = toRad(b.longitude - a.longitude);
+  const lat1 = toRad(a.latitude);
+  const lat2 = toRad(b.latitude);
+
+  const h =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
+  const c = 2 * Math.atan2(Math.sqrt(h), Math.sqrt(Math.max(0, 1 - h)));
+  return Math.round(EARTH_RADIUS_M * c);
+}
+
+/** Formatta una distanza in metri in modo leggibile in italiano (m o km). */
+export function formatDistanceM(meters: number | null | undefined): string {
+  if (typeof meters !== 'number' || !Number.isFinite(meters) || meters < 0) {
+    return '';
+  }
+  if (meters >= 1000) {
+    const km = (meters / 1000).toLocaleString('it-IT', {
+      minimumFractionDigits: 1,
+      maximumFractionDigits: 1,
+    });
+    return `${km} km`;
+  }
+  return `${Math.round(meters).toLocaleString('it-IT')} m`;
+}
+
 /** Verifica se un oggetto letto dal database è una geometria Polygon o MultiPolygon valida. */
 export function parsePoiAreaGeometry(value: unknown): PoiAreaGeometry | null {
   if (!value || typeof value !== 'object') {
