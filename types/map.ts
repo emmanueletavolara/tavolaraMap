@@ -1,4 +1,5 @@
 import { CadastralCollection } from '../data/cadastral';
+import { AisVessel } from './ais';
 import { PoiAreaGeometry, POICategory, PoiIdentity, PoiStatus } from './poi';
 
 export type MapCoordinate = {
@@ -29,6 +30,9 @@ export type TavolaraMapProps = {
   viewportHeight?: number;
   cadastral?: CadastralCollection | null;
   showCadastral?: boolean;
+  vessels?: AisVessel[];
+  showAis?: boolean;
+  onSelectVessel?: (vessel: AisVessel) => void;
 };
 
 export type PoiEditorMode = 'point' | 'area';

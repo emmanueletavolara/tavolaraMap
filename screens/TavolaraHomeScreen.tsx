@@ -27,9 +27,11 @@ import {
 } from '../constants/scenarios';
 import { useAuth } from '../contexts/AuthContext';
 import { useScenario } from '../contexts/ScenarioContext';
+import { loadAisSnapshot } from '../data/ais';
 import { loadOcchio, OcchioSnapshot, seaLabel, skyLabel, windCardinal } from '../data/occhio';
 import { checkIsPoiEditor, loadPois } from '../data/pois';
 import { loadPastMemories } from '../data/scenarios';
+import { AisSnapshot } from '../types/ais';
 import { MainTabParamList, RootStackParamList } from '../types/navigation';
 import { POI, WindDirection } from '../types/poi';
 import { PastMemory } from '../types/scenario';
@@ -67,22 +69,25 @@ export default function TavolaraHomeScreen() {
   const [pois, setPois] = useState<POI[]>([]);
   const [memories, setMemories] = useState<PastMemory[]>([]);
   const [occhio, setOcchio] = useState<OcchioSnapshot | null>(null);
+  const [ais, setAis] = useState<AisSnapshot | null>(null);
   const [quickAnswers, setQuickAnswers] = useState<Record<string, string>>({});
 
   const refresh = useCallback(async () => {
     const editorAllowed = user ? await checkIsPoiEditor() : false;
     setIsEditor(editorAllowed);
 
-    const [poisRes, memRes, occhioRes, storedAnswers] = await Promise.all([
+    const [poisRes, memRes, occhioRes, aisRes, storedAnswers] = await Promise.all([
       loadPois({ includeDrafts: isV2Channel }),
       loadPastMemories(user?.id),
       loadOcchio().catch(() => ({ snapshot: null, history: [] })),
+      loadAisSnapshot(45).catch(() => null),
       AsyncStorage.getItem(QUICK_ANSWER_STORAGE_KEY).catch(() => null),
     ]);
 
     setPois(poisRes.pois);
     setMemories(memRes.memories);
     setOcchio(occhioRes.snapshot);
+    setAis(aisRes);
     if (storedAnswers) {
       try {
         const parsed = JSON.parse(storedAnswers) as Record<string, string>;
@@ -399,12 +404,26 @@ export default function TavolaraHomeScreen() {
           </View>
 
           <View style={styles.card}>
-            <Text style={styles.cardTitle}>Come arrivare da Porto San Paolo</Text>
+            <Text style={styles.cardTitle}>Traghetti Porto San Paolo - Tavolara (AIS)</Text>
             <Text style={styles.cardBody}>
-              L’imbarco principale per lo Spalmatore di Terra dista circa 4,3 km (circa 20 minuti di
-              traversata). Controlla sempre la webcam prima di partire verso il molo e considera il
-              parcheggio con anticipo nei mesi estivi.
+              {ais && ais.vessels.length > 0
+                ? `In questo momento rilevate ${ais.vessels.length} imbarcazioni AIS nel raggio di Tavolara (${ais.vessels.filter((v) => v.is_line_ferry).length} traghetti di linea).`
+                : `Imbarco da Porto San Paolo verso lo Spalmatore di Terra (4,3 km, ~20 min). Flotta monitorata: ${(ais?.fleet ?? []).map((f) => f.name).join(', ') || "L'Invincibile, Il Falcone, Il Sir Lawrence, L'Onda II"}.`}
             </Text>
+            <View style={styles.inlineActions}>
+              <TouchableOpacity
+                style={styles.outlineBtn}
+                onPress={() => navigation.navigate('Map')}
+              >
+                <Text style={styles.outlineBtnText}>Apri Mappa AIS</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.outlineBtn}
+                onPress={() => navigation.navigate('Scene')}
+              >
+                <Text style={styles.outlineBtnText}>Vedi barche in 3D</Text>
+              </TouchableOpacity>
+            </View>
             {shelteredPois.length > 0 ? (
               <View style={styles.shelteredBox}>
                 <Text style={styles.shelteredTitle}>

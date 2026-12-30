@@ -9,6 +9,8 @@ import {
 } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { CATEGORY_ICONS } from '../constants/categories';
+import { FERRY_ROUTE_CORRIDOR, VESSEL_CLASS_META } from '../data/ais';
+import { AisVessel } from '../types/ais';
 import { MapCoordinate, MapPoi, TavolaraMapProps } from '../types/map';
 import { INITIAL_REGION, INITIAL_ZOOM, ROUTE_STYLE } from '../utils/LocationFilter';
 
@@ -19,7 +21,46 @@ type OverlayState = {
   userLocation: MapCoordinate | null;
   showUserLocation: boolean;
   route: MapCoordinate[];
+  vessels: AisVessel[];
+  showAis: boolean;
 };
+
+function vesselMarkerElement(vessel: AisVessel): HTMLButtonElement {
+  const meta = VESSEL_CLASS_META[vessel.vessel_class];
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.setAttribute('aria-label', `${vessel.name} (${meta.label})`);
+  btn.style.display = 'flex';
+  btn.style.alignItems = 'center';
+  btn.style.gap = '4px';
+  btn.style.padding = vessel.is_line_ferry ? '4px 8px' : '3px 6px';
+  btn.style.borderRadius = '999px';
+  btn.style.border = vessel.is_line_ferry ? '2px solid #fde68a' : '1.5px solid #ffffff';
+  btn.style.background = vessel.is_line_ferry ? '#b91c1c' : meta.color;
+  btn.style.color = '#ffffff';
+  btn.style.fontSize = vessel.is_line_ferry ? '11px' : '10px';
+  btn.style.fontWeight = '700';
+  btn.style.fontFamily = 'system-ui, sans-serif';
+  btn.style.boxShadow = '0 2px 6px rgba(0,0,0,0.35)';
+  btn.style.cursor = 'pointer';
+  btn.style.whiteSpace = 'nowrap';
+
+  const heading = vessel.heading_deg ?? vessel.cog_deg;
+  const arrow = document.createElement('span');
+  arrow.textContent = heading != null ? '▲' : meta.glyph;
+  arrow.style.display = 'inline-block';
+  if (heading != null) {
+    arrow.style.transform = `rotate(${Math.round(heading)}deg)`;
+    arrow.style.fontSize = '10px';
+  }
+  const label = document.createElement('span');
+  label.textContent = vessel.is_line_ferry
+    ? `${meta.glyph} ${vessel.name}`
+    : `${meta.glyph}${vessel.sog_kn != null ? ` ${vessel.sog_kn.toFixed(0)}kn` : ''}`;
+  btn.appendChild(arrow);
+  btn.appendChild(label);
+  return btn;
+}
 
 function markerButton(label: string, glyph: string): HTMLButtonElement {
   const button = document.createElement('button');
@@ -68,20 +109,33 @@ export default function TavolaraMap({
   viewportHeight = 0,
   cadastral = null,
   showCadastral = false,
+  vessels = [],
+  showAis = false,
+  onSelectVessel,
 }: TavolaraMapProps) {
   const containerRef = useRef<HTMLElement | null>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
   const mapLoadedRef = useRef(false);
   const markersRef = useRef<Marker[]>([]);
+  const vesselMarkersRef = useRef<Marker[]>([]);
   const userMarkerRef = useRef<Marker | null>(null);
   const onSelectRef = useRef(onSelectPoi);
-  const overlayRef = useRef<OverlayState>({ pois, userLocation, showUserLocation, route });
+  const onSelectVesselRef = useRef(onSelectVessel);
+  const overlayRef = useRef<OverlayState>({
+    pois,
+    userLocation,
+    showUserLocation,
+    route,
+    vessels,
+    showAis,
+  });
   const cadastralRef = useRef({ cadastral, showCadastral });
   const syncRef = useRef<() => void>(() => {});
   const syncCadastralRef = useRef<() => void>(() => {});
 
   onSelectRef.current = onSelectPoi;
-  overlayRef.current = { pois, userLocation, showUserLocation, route };
+  onSelectVesselRef.current = onSelectVessel;
+  overlayRef.current = { pois, userLocation, showUserLocation, route, vessels, showAis };
   cadastralRef.current = { cadastral, showCadastral };
 
   useEffect(() => {
@@ -210,6 +264,54 @@ export default function TavolaraMap({
           .addTo(map);
       });
 
+      // Livello AIS: corridoio traghetti Porto San Paolo <-> Tavolara + imbarcazioni live
+      const ferryCorridorData: GeoJSON.FeatureCollection = {
+        type: 'FeatureCollection',
+        features: state.showAis
+          ? [
+              {
+                type: 'Feature',
+                properties: { label: 'Linea Porto San Paolo - Tavolara' },
+                geometry: {
+                  type: 'LineString',
+                  coordinates: FERRY_ROUTE_CORRIDOR.map((pt) => [pt.longitude, pt.latitude]),
+                },
+              },
+            ]
+          : [],
+      };
+      const existingFerryLine = map.getSource('ais-ferry-corridor');
+      if (isGeoJSONSource(existingFerryLine)) {
+        existingFerryLine.setData(ferryCorridorData);
+      } else if (!existingFerryLine && state.showAis) {
+        map.addSource('ais-ferry-corridor', { type: 'geojson', data: ferryCorridorData });
+        map.addLayer({
+          id: 'ais-ferry-corridor-line',
+          type: 'line',
+          source: 'ais-ferry-corridor',
+          paint: {
+            'line-color': '#dc2626',
+            'line-width': 2.5,
+            'line-dasharray': [3, 2],
+            'line-opacity': 0.85,
+          },
+        });
+      }
+
+      vesselMarkersRef.current.forEach((marker) => marker.remove());
+      vesselMarkersRef.current = state.showAis
+        ? state.vessels.map((vessel) => {
+            const el = vesselMarkerElement(vessel);
+            el.addEventListener('click', (event) => {
+              event.stopPropagation();
+              onSelectVesselRef.current?.(vessel);
+            });
+            return new Marker({ element: el, anchor: 'center' })
+              .setLngLat([vessel.longitude, vessel.latitude])
+              .addTo(map);
+          })
+        : [];
+
       userMarkerRef.current?.remove();
       userMarkerRef.current = null;
       if (state.showUserLocation && state.userLocation) {
@@ -279,6 +381,8 @@ export default function TavolaraMap({
       syncCadastralRef.current = () => {};
       markersRef.current.forEach((marker) => marker.remove());
       markersRef.current = [];
+      vesselMarkersRef.current.forEach((marker) => marker.remove());
+      vesselMarkersRef.current = [];
       userMarkerRef.current?.remove();
       map.remove();
       mapRef.current = null;
@@ -287,7 +391,7 @@ export default function TavolaraMap({
 
   useEffect(() => {
     syncRef.current();
-  }, [pois, route, userLocation, showUserLocation]);
+  }, [pois, route, userLocation, showUserLocation, vessels, showAis]);
 
   useEffect(() => {
     mapRef.current?.resize();
