@@ -5,6 +5,8 @@ export type RootStackParamList = {
   WebcamLive: undefined;
   PoiEditor: { poiId?: string } | undefined;
   PoiDetail: { poiId: string; initialPoi?: POI };
+  MemoryMap: undefined;
+  ExploreCatalog: undefined;
 };
 
 export type MainTabParamList = {

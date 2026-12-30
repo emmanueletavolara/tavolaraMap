@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
 import { NavigationProp, useFocusEffect, useNavigation } from '@react-navigation/native';
+import { isV2Channel } from '../config/env';
 import { CATEGORY_ICONS, CATEGORY_NAMES, isPoiCategory } from '../constants/categories';
 import { useAuth } from '../contexts/AuthContext';
 import { checkIsPoiEditor, loadPois } from '../data/pois';
@@ -329,7 +330,7 @@ export default function ProfileScreen() {
             <Text style={styles.statValue}>{activePreferencesCount}/3</Text>
             <Text style={styles.statLabel}>Preferenze</Text>
           </View>
-          {isEditor ? (
+          {isV2Channel && isEditor ? (
             <View style={styles.statBox}>
               <Text style={styles.statValue}>{dbPoiCount}</Text>
               <Text style={styles.statLabel}>POI salvati</Text>
@@ -338,23 +339,44 @@ export default function ProfileScreen() {
         </View>
       </View>
 
-      {/* Gestione POI e aree */}
+      {/* Gestione POI e aree (solo V2) */}
+      {isV2Channel ? (
+        <View style={styles.card}>
+          <View style={styles.cardHeader}>
+            <MaterialIcons name="add-location-alt" size={22} color="#0066cc" />
+            <Text style={styles.sectionTitle}>Punti di interesse e aree · V2</Text>
+          </View>
+          <Text style={styles.sectionDescription}>
+            {isEditor
+              ? 'Puoi inserire nuovi punti su Tavolara, disegnare il perimetro delle aree e associare più identità (Luogo, Servizio, Attività).'
+              : 'Puoi aprire l’editor in anteprima; il salvataggio nel database è riservato agli account amministratori.'}
+          </Text>
+          <TouchableOpacity
+            style={styles.editorButton}
+            onPress={() => navigation.navigate('PoiEditor')}
+            accessibilityRole="button"
+          >
+            <Text style={styles.editorButtonText}>Apri Gestisci POI</Text>
+          </TouchableOpacity>
+        </View>
+      ) : null}
+
+      {/* Mappa personale dei ricordi */}
       <View style={styles.card}>
         <View style={styles.cardHeader}>
-          <MaterialIcons name="add-location-alt" size={22} color="#0066cc" />
-          <Text style={styles.sectionTitle}>Punti di interesse e aree</Text>
+          <MaterialIcons name="photo-album" size={22} color="#9a3412" />
+          <Text style={styles.sectionTitle}>Mappa dei miei ricordi</Text>
         </View>
         <Text style={styles.sectionDescription}>
-          {isEditor
-            ? 'Puoi inserire nuovi punti su Tavolara, disegnare il perimetro delle aree e associare più identità (Luogo, Servizio, Attività).'
-            : 'Puoi aprire l’editor in anteprima; il salvataggio nel database è riservato agli account amministratori.'}
+          Segna sulla mappa di Tavolara i luoghi delle tue vecchie foto e dei tuoi viaggi passati,
+          in modo privato sul tuo profilo.
         </Text>
         <TouchableOpacity
-          style={styles.editorButton}
-          onPress={() => navigation.navigate('PoiEditor')}
+          style={[styles.editorButton, { backgroundColor: '#9a3412' }]}
+          onPress={() => navigation.navigate('MemoryMap')}
           accessibilityRole="button"
         >
-          <Text style={styles.editorButtonText}>Apri Gestisci POI</Text>
+          <Text style={styles.editorButtonText}>Apri Mappa dei miei ricordi</Text>
         </TouchableOpacity>
       </View>
 

@@ -5,3 +5,6 @@ project_id = "tavolaramap"
 
 [functions.occhio-unico]
 verify_jwt = true
+
+[functions.ais-tracker]
+verify_jwt = true
