@@ -10,6 +10,7 @@ import {
 import AstronomySection from '../components/AstronomySection';
 import Credits from '../components/Credits';
 import HistoryChart from '../components/HistoryChart';
+import MarineSection from '../components/MarineSection';
 import { isSupabaseConfigured } from '../config/env';
 import {
   formatKnots,
@@ -79,6 +80,7 @@ export default function WeatherScreen() {
         <Text style={styles.message}>
           Configura Supabase per leggere l’Occhio Unico: sintesi, vento, mare, visibilità e allerte.
         </Text>
+        <MarineSection />
         <AstronomySection />
         <Credits />
       </ScrollView>
@@ -149,6 +151,9 @@ export default function WeatherScreen() {
             )}
           </View>
           <HistoryChart points={history} />
+          <View style={styles.marineWrap}>
+            <MarineSection />
+          </View>
           <AstronomySection cloudCover={state.cloud_cover} />
           <View style={styles.section}>
             <Text style={styles.sectionTitle}>Sorgenti</Text>
@@ -189,6 +194,10 @@ const styles = StyleSheet.create({
   },
   content: {
     paddingBottom: 24,
+  },
+  marineWrap: {
+    paddingHorizontal: 16,
+    marginTop: 8,
   },
   centered: {
     flex: 1,

@@ -19,6 +19,7 @@ import {
   VESSEL_CLASS_META,
 } from '../data/ais';
 import { CadastralCollection, loadCadastralParcels } from '../data/cadastral';
+import { loadMarineSnapshot, MarineSnapshot } from '../data/marine';
 import { checkIsPoiEditor, loadPois, PoiSource } from '../data/pois';
 import { loadPastMemories } from '../data/scenarios';
 import { AisVessel } from '../types/ais';
@@ -52,6 +53,9 @@ export default function MapScreen() {
   const [demoAis, setDemoAis] = useState(false);
   const [aisVessels, setAisVessels] = useState<AisVessel[]>([]);
   const [selectedVessel, setSelectedVessel] = useState<AisVessel | null>(null);
+  const [showBathymetry, setShowBathymetry] = useState(false);
+  const [showCurrents, setShowCurrents] = useState(false);
+  const [marine, setMarine] = useState<MarineSnapshot | null>(null);
 
   useFocusEffect(
     useCallback(() => {
@@ -74,6 +78,12 @@ export default function MapScreen() {
       void loadAisSnapshot(45).then((snap) => {
         if (active) {
           setAisVessels(snap.vessels);
+        }
+      });
+
+      void loadMarineSnapshot().then((mSnap) => {
+        if (active) {
+          setMarine(mSnap);
         }
       });
 
@@ -283,6 +293,9 @@ export default function MapScreen() {
             setRoute([]);
             setSelectedVessel(vessel);
           }}
+          showBathymetry={showBathymetry}
+          showCurrents={showCurrents}
+          marine={marine}
         />
 
         <View style={styles.filters} pointerEvents="box-none">
@@ -301,6 +314,30 @@ export default function MapScreen() {
                 {aisVessels.length > 0 ? `🚢 AIS (${aisVessels.length})` : '🚢 AIS'}
               </Text>
             </TouchableOpacity>
+            {Platform.OS === 'web' ? (
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityState={{ selected: showBathymetry }}
+                style={[styles.aisButton, showBathymetry ? styles.marineButtonOn : null]}
+                onPress={() => setShowBathymetry((v) => !v)}
+              >
+                <Text style={[styles.aisText, showBathymetry ? styles.aisTextOn : null]}>
+                  🌊 Fondali
+                </Text>
+              </TouchableOpacity>
+            ) : null}
+            {Platform.OS === 'web' ? (
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityState={{ selected: showCurrents }}
+                style={[styles.aisButton, showCurrents ? styles.marineButtonOn : null]}
+                onPress={() => setShowCurrents((v) => !v)}
+              >
+                <Text style={[styles.aisText, showCurrents ? styles.aisTextOn : null]}>
+                  🌀 Correnti
+                </Text>
+              </TouchableOpacity>
+            ) : null}
             {isV2Channel && showAis && aisVessels.length === 0 ? (
               <TouchableOpacity
                 accessibilityRole="button"
@@ -328,6 +365,41 @@ export default function MapScreen() {
           </View>
           {cadastralError ? <Text style={styles.cadastralError}>{cadastralError}</Text> : null}
         </View>
+
+        {!selectedPoi && !selectedVessel && (showCurrents || showBathymetry) && marine ? (
+          <View style={styles.routeCard} pointerEvents="auto">
+            <Text style={styles.routeTitle}>
+              {showBathymetry && showCurrents
+                ? '🌊 Fondali, Correnti e Marea'
+                : showBathymetry
+                  ? '🌊 Fondali EMODnet e Mare'
+                  : '🌀 Correnti e Marea dal vivo'}
+            </Text>
+            <Text style={styles.vesselMeta}>
+              {[
+                marine.currentSpeedKn != null
+                  ? `Corrente: ${marine.currentSpeedKn.toLocaleString('it-IT', { maximumFractionDigits: 1 })} kn → ${marine.currentDirectionCardinal}`
+                  : null,
+                marine.tideRelativeCm != null
+                  ? `Marea: ${marine.tideRelativeCm >= 0 ? '+' : ''}${marine.tideRelativeCm} cm (${marine.tideTrend === 'rising' ? 'in salita ↑' : marine.tideTrend === 'falling' ? 'in discesa ↓' : 'stabile'})`
+                  : null,
+                marine.seaTempC != null
+                  ? `Acqua: ${marine.seaTempC.toLocaleString('it-IT', { maximumFractionDigits: 1 })}°C`
+                  : null,
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+            </Text>
+            {marine.nextHighTide || marine.nextLowTide ? (
+              <Text style={styles.routeText}>
+                {marine.nextHighTide ? `Alta marea ${marine.nextHighTide.timeLabel}` : ''}
+                {marine.nextHighTide && marine.nextLowTide ? ' · ' : ''}
+                {marine.nextLowTide ? `Bassa marea ${marine.nextLowTide.timeLabel}` : ''}
+              </Text>
+            ) : null}
+            <Text style={styles.marineCredit}>{marine.attribution}</Text>
+          </View>
+        ) : null}
 
         {selectedVessel ? (
           <View style={styles.routeCard} pointerEvents="auto">
@@ -538,6 +610,13 @@ const styles = StyleSheet.create({
   },
   demoButtonOn: {
     backgroundColor: '#b45309',
+  },
+  marineButtonOn: {
+    backgroundColor: '#0e7490',
+  },
+  marineCredit: {
+    fontSize: 11,
+    color: '#64748b',
   },
   vesselHeaderRow: {
     flexDirection: 'row',

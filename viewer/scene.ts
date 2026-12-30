@@ -366,9 +366,18 @@ export type SceneVessel = {
   isDemo?: boolean;
 };
 
+export type SceneMarine = {
+  showBathymetry: boolean;
+  showCurrents: boolean;
+  currentSpeedKn: number | null;
+  currentDirDeg: number | null;
+  tideRelativeCm: number | null;
+};
+
 export type SceneHandle = {
   setVisual: (v: Visual) => void;
   setVessels: (vessels: SceneVessel[], showLabels?: boolean) => void;
+  setMarine: (marine: SceneMarine) => void;
   reset: () => void;
   dispose: () => void;
 };
@@ -497,6 +506,30 @@ export function createScene(canvas: HTMLCanvasElement, overlay: HTMLDivElement, 
   const wakeC = new Float32Array(MAX_VESSELS * 12 * 4);
   const wakePB = buf(wakeV, gl.ARRAY_BUFFER, gl.DYNAMIC_DRAW);
   const wakeCB = buf(wakeC, gl.ARRAY_BUFFER, gl.DYNAMIC_DRAW);
+
+  // Correnti marine 3D (nastri turchesi che seguono la direzione reale della corrente)
+  let marineState: SceneMarine = {
+    showBathymetry: false,
+    showCurrents: false,
+    currentSpeedKn: null,
+    currentDirDeg: null,
+    tideRelativeCm: null,
+  };
+  const NCUR = 260;
+  const curPart = new Float32Array(NCUR * 4);
+  const spawnCur = (k: number): void => {
+    for (let t = 0; t < 20; t++) {
+      const x = (rnd() * 2 - 1) * 15, z = (rnd() * 2 - 1) * 15;
+      if (!isLand(x, z)) { curPart[k * 4] = x; curPart[k * 4 + 1] = z; break; }
+    }
+    curPart[k * 4 + 2] = 0;
+    curPart[k * 4 + 3] = 3.5 + rnd() * 4.5;
+  };
+  for (let k = 0; k < NCUR; k++) { spawnCur(k); curPart[k * 4 + 2] = rnd() * curPart[k * 4 + 3]; }
+  const curV = new Float32Array(NCUR * 6 * 3);
+  const curC = new Float32Array(NCUR * 6 * 4);
+  const curPB = buf(curV, gl.ARRAY_BUFFER, gl.DYNAMIC_DRAW);
+  const curCB = buf(curC, gl.ARRAY_BUFFER, gl.DYNAMIC_DRAW);
 
   const spawnMeteor = (m: ShootingStar, rad: Vec3): void => {
     // Parte vicino al radiante e sfreccia verso l'orizzonte
@@ -740,8 +773,10 @@ export function createScene(canvas: HTMLCanvasElement, overlay: HTMLDivElement, 
     gl.useProgram(pS); fogU(pS); attr(pS, 'aP', seaB, 2);
     const wr = ((V.windDir + 180) * Math.PI) / 180; const wv: [number, number] = [Math.sin(wr), -Math.cos(wr)];
     gl.uniform1f(U(pS, 'uT'), T); gl.uniform1f(U(pS, 'uWave'), V.wave); gl.uniform1f(U(pS, 'uChop'), V.chop); gl.uniform2fv(U(pS, 'uWind'), wv);
-    const deep = lerp3(lerp3([0.02, 0.05, 0.1], [0.04, 0.24, 0.42], day), [0.16, 0.24 * (0.4 + 0.6 * day), 0.3 * (0.4 + 0.6 * day)], oc * 0.6);
-    const shal = lerp3(lerp3([0.04, 0.1, 0.14], [0.16, 0.62, 0.66], day), [0.3, 0.42, 0.44].map((c) => c * (0.4 + 0.6 * day)) as Vec3, oc * 0.55);
+    const deepBase = lerp3(lerp3([0.02, 0.05, 0.1], [0.04, 0.24, 0.42], day), [0.16, 0.24 * (0.4 + 0.6 * day), 0.3 * (0.4 + 0.6 * day)], oc * 0.6);
+    const shalBase = lerp3(lerp3([0.04, 0.1, 0.14], [0.16, 0.62, 0.66], day), [0.3, 0.42, 0.44].map((c) => c * (0.4 + 0.6 * day)) as Vec3, oc * 0.55);
+    const deep = marineState.showBathymetry ? lerp3(deepBase, [0.02, 0.12, 0.34], 0.65) : deepBase;
+    const shal = marineState.showBathymetry ? lerp3(shalBase, [0.14, 0.88, 0.82], 0.72) : shalBase;
     gl.uniform3fv(U(pS, 'uDeep'), deep); gl.uniform3fv(U(pS, 'uShal'), shal); gl.uniform3fv(U(pS, 'uSkyR'), lerp3(hor, zen, 0.4)); gl.uniform3fv(U(pS, 'uSun'), lightDir); gl.uniform3fv(U(pS, 'uSunCol'), lightCol);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex); gl.uniform1i(U(pS, 'uCoast'), 0); gl.uniform4f(U(pS, 'uBB'), bbx0, bbz0, bbw, bbh);
     gl.drawArrays(gl.TRIANGLES, 0, 6);
@@ -907,6 +942,48 @@ export function createScene(canvas: HTMLCanvasElement, overlay: HTMLDivElement, 
       gl.drawArrays(gl.TRIANGLES, 0, wakeVertCount);
     }
 
+    // correnti marine 3D animate (flusso turchese nella direzione della corrente)
+    if (marineState.showCurrents) {
+      const cDeg = marineState.currentDirDeg ?? 0;
+      const cRad = (cDeg * Math.PI) / 180;
+      const cdx = Math.sin(cRad), cdz = -Math.cos(cRad);
+      const cpx = -cdz, cpz = cdx;
+      const cSpd = Math.max(0.16, (marineState.currentSpeedKn ?? 0.3) * 0.65);
+      const cTrail = 0.45 + Math.min(0.9, (marineState.currentSpeedKn ?? 0.3) * 0.45);
+      const cWid = 0.045 + cam.dist * 0.0012;
+      for (let k = 0; k < NCUR; k++) {
+        let x = curPart[k * 4], z = curPart[k * 4 + 1];
+        let life = curPart[k * 4 + 2] + dt;
+        const ml = curPart[k * 4 + 3];
+        x += cdx * cSpd * dt; z += cdz * cSpd * dt;
+        if (life > ml || Math.abs(x) > 15 || Math.abs(z) > 15 || isLand(x, z)) {
+          spawnCur(k); x = curPart[k * 4]; z = curPart[k * 4 + 1]; life = 0;
+        }
+        curPart[k * 4] = x; curPart[k * 4 + 1] = z; curPart[k * 4 + 2] = life;
+        const a = 0.72 * Math.min(1, life * 1.8) * Math.min(1, (ml - life) * 1.4);
+        const hx = x, hz = z, tx = x - cdx * cTrail, tz = z - cdz * cTrail, y = 0.024;
+        const q = [
+          hx + cpx * cWid * 0.35, hz + cpz * cWid * 0.35,
+          hx - cpx * cWid * 0.35, hz - cpz * cWid * 0.35,
+          tx + cpx * cWid * 0.65, tz + cpz * cWid * 0.65,
+          tx - cpx * cWid * 0.65, tz - cpz * cWid * 0.65,
+        ];
+        const ord = [0, 1, 2, 2, 1, 3];
+        for (let e = 0; e < 6; e++) {
+          const o = ord[e];
+          const vi = (k * 6 + e) * 3;
+          const ci = (k * 6 + e) * 4;
+          curV[vi] = q[o * 2]; curV[vi + 1] = y; curV[vi + 2] = q[o * 2 + 1];
+          curC[ci] = 0.14; curC[ci + 1] = 0.92; curC[ci + 2] = 0.98; curC[ci + 3] = o < 2 ? a : 0;
+        }
+      }
+      gl.useProgram(pP); fogU(pP);
+      gl.bindBuffer(gl.ARRAY_BUFFER, curPB); gl.bufferSubData(gl.ARRAY_BUFFER, 0, curV);
+      gl.bindBuffer(gl.ARRAY_BUFFER, curCB); gl.bufferSubData(gl.ARRAY_BUFFER, 0, curC);
+      attr(pP, 'aP', curPB, 3); attr(pP, 'aC', curCB, 4);
+      gl.drawArrays(gl.TRIANGLES, 0, NCUR * 6);
+    }
+
     // vento
     const spd = V.windKn * 0.07 + 0.05; const vx = wv[0] * spd, vz = wv[1] * spd; const trail = 0.3 + Math.min(0.8, V.windKn * 0.03);
     const px = -wv[1], pz = wv[0]; const wid = 0.03 + Math.min(0.03, V.windKn * 0.001) + cam.dist * 0.0009; const wa = Math.min(0.6, 0.35 + V.windKn * 0.015);
@@ -1044,6 +1121,9 @@ export function createScene(canvas: HTMLCanvasElement, overlay: HTMLDivElement, 
     setVessels: (vessels: SceneVessel[], labels = true) => {
       vesselsList = vessels.slice(0, MAX_VESSELS);
       showVesselLabels = labels;
+    },
+    setMarine: (marine: SceneMarine) => {
+      marineState = marine;
     },
     reset: () => { Object.assign(cam, home); },
     dispose: () => { alive = false; cancelAnimationFrame(raf); canvas.removeEventListener('pointerdown', onDown); canvas.removeEventListener('pointermove', onMove); canvas.removeEventListener('pointerup', onUp); canvas.removeEventListener('pointercancel', onUp); canvas.removeEventListener('wheel', onWheel); while (overlay.firstChild) overlay.removeChild(overlay.firstChild); },

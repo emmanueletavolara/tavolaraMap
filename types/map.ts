@@ -1,4 +1,5 @@
 import { CadastralCollection } from '../data/cadastral';
+import { MarineSnapshot } from '../data/marine';
 import { AisVessel } from './ais';
 import { PoiAreaGeometry, POICategory, PoiIdentity, PoiStatus } from './poi';
 
@@ -33,6 +34,9 @@ export type TavolaraMapProps = {
   vessels?: AisVessel[];
   showAis?: boolean;
   onSelectVessel?: (vessel: AisVessel) => void;
+  showBathymetry?: boolean;
+  showCurrents?: boolean;
+  marine?: MarineSnapshot | null;
 };
 
 export type PoiEditorMode = 'point' | 'area';

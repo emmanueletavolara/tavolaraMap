@@ -3,6 +3,7 @@ import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from 'rea
 import Credits from '../components/Credits';
 import { isSupabaseConfigured } from '../config/env';
 import { buildDemoAisVessels, loadAisSnapshot } from '../data/ais';
+import { loadMarineSnapshot, MarineSnapshot } from '../data/marine';
 import { loadOcchio, OcchioState } from '../data/occhio';
 import { AisVessel } from '../types/ais';
 import { computeAstronomy, formatRomeTime } from '../utils/astronomy';
@@ -93,6 +94,11 @@ export default function SceneScreen() {
   const [demoAisMode, setDemoAisMode] = useState(false);
   const [demoTick, setDemoTick] = useState(() => Date.now());
 
+  // Controlli Fondali, Correnti e Marea 3D
+  const [marine, setMarine] = useState<MarineSnapshot | null>(null);
+  const [showBathymetry3D, setShowBathymetry3D] = useState(false);
+  const [showCurrents3D, setShowCurrents3D] = useState(false);
+
   useEffect(() => {
     const clock = setInterval(() => setNowTick(new Date()), 60 * 1000);
     return () => clearInterval(clock);
@@ -100,15 +106,19 @@ export default function SceneScreen() {
 
   useEffect(() => {
     let active = true;
-    const loadAis = async () => {
-      const snap = await loadAisSnapshot(45);
+    const loadAisAndMarine = async () => {
+      const [snap, marineSnap] = await Promise.all([
+        loadAisSnapshot(45),
+        loadMarineSnapshot(),
+      ]);
       if (active) {
         setLiveVessels(snap.vessels);
+        setMarine(marineSnap);
       }
     };
-    void loadAis();
+    void loadAisAndMarine();
     const timer = setInterval(() => {
-      void loadAis();
+      void loadAisAndMarine();
     }, 60 * 1000);
     return () => {
       active = false;
@@ -230,6 +240,16 @@ export default function SceneScreen() {
     handleRef.current?.setVessels(displayedVessels, showAis3D);
   }, [displayedVessels, showAis3D]);
 
+  useEffect(() => {
+    handleRef.current?.setMarine({
+      showBathymetry: showBathymetry3D,
+      showCurrents: showCurrents3D,
+      currentSpeedKn: marine?.currentSpeedKn ?? null,
+      currentDirDeg: marine?.currentDirectionDeg ?? null,
+      tideRelativeCm: marine?.tideRelativeCm ?? null,
+    });
+  }, [marine, showBathymetry3D, showCurrents3D]);
+
   const cycleEclipse = () => {
     setEclipseMode((prev) => (prev === 'none' ? 'solar' : prev === 'solar' ? 'lunar' : 'none'));
   };
@@ -245,6 +265,20 @@ export default function SceneScreen() {
         ? `Anteprima dimostrativa 3D: ${displayedVessels.length} barche (inclusi traghetti Porto San Paolo - Tavolara)`
         : 'AIS pronto: 0 segnali live ricevuti (collega sorgente AIS o attiva Demo 3D)';
 
+  const marineLine = marine
+    ? [
+        marine.seaTempC != null ? `Acqua ${marine.seaTempC.toLocaleString('it-IT', { maximumFractionDigits: 1 })}°C` : null,
+        marine.currentSpeedKn != null
+          ? `Corrente ${marine.currentSpeedKn.toLocaleString('it-IT', { maximumFractionDigits: 1 })} kn → ${marine.currentDirectionCardinal}`
+          : null,
+        marine.tideRelativeCm != null
+          ? `Marea ${marine.tideRelativeCm >= 0 ? '+' : ''}${marine.tideRelativeCm} cm (${marine.tideTrend === 'rising' ? '↑' : marine.tideTrend === 'falling' ? '↓' : '→'})`
+          : null,
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    : null;
+
   const astroLine = [
     `${astronomy.moon.emoji} ${astronomy.moon.phaseName} (${Math.round(astronomy.moon.illumination * 100)}%)`,
     `Ore ${formatRomeTime(targetDate)} (${astronomy.dayStageLabel})`,
@@ -252,6 +286,7 @@ export default function SceneScreen() {
       ? `Pianeti: ${visiblePlanets.map((p) => p.name).join(', ')}`
       : 'Nessun pianeta sopra l’orizzonte',
     activeShower ? `Sciame attivo: ${activeShower.name}` : null,
+    marineLine,
     showAis3D ? aisLine : null,
   ]
     .filter(Boolean)
@@ -359,6 +394,24 @@ export default function SceneScreen() {
                   : '🚢 AIS: Off'}
             </Text>
           </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.chip, showBathymetry3D ? styles.chipMarine : null]}
+            onPress={() => setShowBathymetry3D((v) => !v)}
+            accessibilityRole="button"
+          >
+            <Text style={styles.chipText}>
+              {showBathymetry3D ? '🌊 Fondali: On' : '🌊 Fondali'}
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.chip, showCurrents3D ? styles.chipMarine : null]}
+            onPress={() => setShowCurrents3D((v) => !v)}
+            accessibilityRole="button"
+          >
+            <Text style={styles.chipText}>
+              {showCurrents3D ? '🌀 Correnti: On' : '🌀 Correnti'}
+            </Text>
+          </TouchableOpacity>
           {liveVessels.length === 0 ? (
             <TouchableOpacity
               style={[styles.chip, demoAisMode ? styles.chipEclipse : null]}
@@ -457,6 +510,10 @@ const styles = StyleSheet.create({
   chipAis: {
     backgroundColor: 'rgba(185, 28, 28, 0.9)',
     borderColor: '#fca5a5',
+  },
+  chipMarine: {
+    backgroundColor: 'rgba(14, 116, 144, 0.92)',
+    borderColor: '#67e8f9',
   },
   chipText: {
     color: '#ffffff',
